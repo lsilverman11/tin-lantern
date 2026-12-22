@@ -116,7 +116,7 @@ var screens = {
         '<div class="seg" style="width:230px"><button class="small' + (on ? '' : ' on') + '" data-do="keep" data-v="' + h.id + '">' + esc(T('keep')) + '</button><button class="small' + (on ? ' on' : '') + '" data-do="ret" data-v="' + h.id + '">' + esc(T('returning')) + '</button></div></div>';
     }).join('') : '<div class="sub">' + esc(T('nothing')) + '</div>';
     var out = d.out.map(function (o, i) { return '<div class="card row"><div class="grow">' + esc(coreLine(o, mem.base.ui, full)) + '</div><button class="small" data-do="rm" data-v="' + i + '">' + esc(T('remove')) + '</button></div>'; }).join('');
-    var hasBadge = hs.some(function (h) { return h.kind === 'c'; }) || d.out.some(function (o) { return o.kind === 'c'; });
+    var hasC = hs.some(function (h) { return h.kind === 'c'; }) || d.out.some(function (o) { return o.kind === 'c'; });
     var form = '';
     if (d.form === 'a') form = '<div class="card"><div class="grid"><div><label>' + esc(T('f_tag')) + '</label><input id="f_tag" autocomplete="off" autocapitalize="characters" autofocus></div><div><label>' + esc(T('f_sub')) + '</label><input id="f_sub" autocomplete="off"></div>' +
       '<div><label>' + esc(T('f_mode')) + '</label><div class="seg"><button class="' + (d.mode === 'r' ? 'on' : '') + '" data-do="mode" data-v="r">' + esc(T('m_r')) + '</button><button class="' + (d.mode === 'l' ? 'on' : '') + '" data-do="mode" data-v="l">' + esc(T('m_l')) + '</button></div></div>' +
@@ -126,7 +126,7 @@ var screens = {
     var n = d.out.length + d.in.length;
     return bar('<button class="small" data-do="home">' + esc(T('back')) + '</button>') + '<div class="main"><div class="row"><div class="grow"><div style="font-size:24px;font-weight:700">' + esc(p.name) + '</div><div class="sub">' + esc([p.role, p.room || T('noRoom')].filter(Boolean).join(' · ')) + '</div></div></div>' +
       '<h2>' + esc(T('hasNow')) + '</h2>' + held + '<h2>' + esc(T('giving')) + '</h2>' + out + form +
-      (d.form ? '' : '<div class="row" style="flex-wrap:wrap"><button data-do="form" data-v="a">' + esc(T('addA')) + '</button><button data-do="form" data-v="b">' + esc(T('addB')) + '</button>' + (hasBadge ? '' : '<button data-do="addBadge">' + esc(T('addC')) + '</button>') + '</div>') +
+      (d.form ? '' : '<div class="row" style="flex-wrap:wrap"><button data-do="form" data-v="a">' + esc(T('addA')) + '</button><button data-do="form" data-v="b">' + esc(T('addB')) + '</button>' + (hasC ? '' : '<button data-do="addC">' + esc(T('addC')) + '</button>') + '</div>') +
       '</div><div class="foot"><button class="gold" data-do="toSign"' + (n ? '' : ' disabled') + '>' + esc(p.nosig === 'yes' ? T('noSigSave') : T('toSign')) + '</button></div>';
   },
   sign: function () {
@@ -218,7 +218,7 @@ var actions = {
   rm: function (v) { ui.draft.out.splice(+v, 1); render(); },
   form: function (v) { ui.draft.form = v; ui.draft.mode = 'r'; ui.msg = ''; render(); },
   mode: function (v) { var keep = { tag: val('f_tag'), sub: val('f_sub') }; ui.draft.mode = v; render(); document.getElementById('f_tag').value = keep.tag; document.getElementById('f_sub').value = keep.sub; },
-  addBadge: function () { ui.draft.out.push({ kind: 'c' }); render(); },
+  addC: function () { ui.draft.out.push({ kind: 'c' }); render(); },
   addItem: function () {
     var d = ui.draft;
     if (d.form === 'a') { var tag = val('f_tag').toUpperCase(); if (!tag) { ui.msg = T('f_tag') + '?'; return render(); } d.out.push({ kind: 'a', tag: tag, sub: val('f_sub'), mode: d.mode, place: val('f_place') }); }
