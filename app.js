@@ -1,8 +1,8 @@
 'use strict';
-var VERSION = '0.1.0';
+var VERSION = '0.2.0';
 var IDLE_MS = 30 * 60 * 1000;
 var db, mem = { cfg: null, base: null, queue: [], me: '', last: null, lastSync: '', device: '' };
-var ui = { screen: 'boot', q: '', personId: '', draft: null, msg: '', lockedAt: 0, unlocked: false };
+var ui = { screen: 'boot', q: '', filter: 'all', personId: '', draft: null, msg: '', lockedAt: 0, unlocked: false };
 var S = null, lastTouch = Date.now(), syncing = false, sig = null;
 var app = document.getElementById('app');
 
@@ -26,6 +26,7 @@ function put(k) { try { db.transaction('kv', 'readwrite').objectStore('kv').put(
 /* ---------- helpers ---------- */
 function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
 function T(k) { return (mem.base && mem.base.ui && mem.base.ui[k]) || k; }
+function fmtDay(d) { var m = /^(\d{4})-(\d\d)-(\d\d)/.exec(d || ''); return m ? (+m[2]) + '/' + (+m[3]) + '/' + m[1].slice(2) : (d || ''); }
 function rid() { return Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8); }
 function rebuild() {
   S = JSON.parse(JSON.stringify(mem.base || { people: {}, holdings: {}, visits: {}, ops: {} }));
@@ -69,7 +70,17 @@ function pillText() {
 function pill() { var p = document.getElementById('pill'); if (p) { var x = pillText(); p.textContent = x.t; p.className = 'pill' + (x.warn ? ' warn' : ''); } }
 
 /* ---------- screens ---------- */
-function bar(extra) { var x = pillText(); return '<div class="bar" id="bar"><h1>' + esc(T('title')) + '</h1>' + (extra || '') + '<span id="pill" class="pill' + (x.warn ? ' warn' : '') + '">' + esc(x.t) + '</span></div>'; }
+function icon(k) { return (mem.base && mem.base.ui && mem.base.ui.ic && mem.base.ui.ic[k]) || ''; }
+function bar(extra) { var x = pillText(); return '<div class="bar" id="bar"><span class="logo">' + icon('logo') + '</span><h1>' + esc(T('title')) + '</h1><span id="pill" class="pill' + (x.warn ? ' warn' : '') + '">' + esc(x.t) + '</span>' + (extra || '') + '</div>'; }
+function shortHold(hs, full) {
+  var L = mem.base.ui, parts = [], nums = [];
+  hs.forEach(function (h) { if (h.kind === 'a') parts.push((h.mode === 'l' ? L.a_l : L.a_r) + ' ' + (h.tag || L.a_none)); });
+  hs.forEach(function (h) { if (h.kind === 'b') nums.push(h.num || '?'); });
+  if (nums.length) parts.push(L.b + ' ' + nums.join(', '));
+  if (hs.some(function (h) { return h.kind === 'c'; })) parts.push(L.c_short);
+  return parts.join(' \u00b7 ');
+}
+function itemRow(h, full) { return '<div class="item">' + icon(h.kind) + '<span>' + esc(coreLine(h, mem.base.ui, full)) + '</span></div>'; }
 function render() {
   var f = screens[ui.screen] || screens.home;
   app.innerHTML = f();
@@ -85,8 +96,8 @@ var screens = {
   },
   who: function () {
     var ops = Object.keys(S.ops);
-    return bar() + '<div class="center"><div class="big">' + esc(T('who')) + '</div><div class="row" style="flex-wrap:wrap;justify-content:center">' +
-      ops.map(function (o) { return '<button class="gold" style="font-size:22px;padding:18px 30px" data-do="pick" data-v="' + esc(o) + '">' + esc(o) + '</button>'; }).join('') + '</div></div>';
+    return bar() + '<div class="center who"><div class="big">' + esc(T('who')) + '</div><div class="row" style="flex-wrap:wrap;justify-content:center">' +
+      ops.map(function (o) { return '<button data-do="pick" data-v="' + esc(o) + '">' + esc(o) + '</button>'; }).join('') + '</div></div>';
   },
   lock: function () {
     return bar() + '<div class="center"><div class="big">' + esc(T('locked')) + '</div><div>' + esc(ui.lockFor || mem.me) + '</div><div style="width:240px"><input id="pin" type="password" inputmode="numeric" autocomplete="off" placeholder="' + esc(T('enterPin')) + '" autofocus></div>' +
@@ -94,28 +105,31 @@ var screens = {
   },
   home: function () {
     var q = ui.q.trim().toLowerCase(), full = isAdmin();
-    var list = Object.keys(S.people).map(function (k) { return S.people[k]; }).filter(function (p) { return p.active !== 'no'; });
-    var rows = list.map(function (p) {
+    var all = Object.keys(S.people).map(function (k) { return S.people[k]; }).filter(function (p) { return p.active !== 'no'; }).map(function (p) {
       var hs = heldBy(p.id), hay = (p.name + ' ' + p.room + ' ' + p.role + ' ' + hs.map(function (h) { return h.tag + ' ' + h.num + (full || h.mode !== 'l' ? ' ' + h.place : ''); }).join(' ')).toLowerCase();
-      return { p: p, hs: hs, hay: hay };
-    }).filter(function (r) { return !q || q.split(/\s+/).every(function (w) { return r.hay.indexOf(w) >= 0; }); })
-      .sort(function (a, b) { return a.p.name.toLowerCase() < b.p.name.toLowerCase() ? -1 : 1; });
-    return bar('<button class="small" data-do="settings">' + esc(mem.me) + '</button>') + '<div class="main"><div class="row"><div class="grow"><input id="q" placeholder="' + esc(T('search')) + '" value="' + esc(ui.q) + '" autocomplete="off"></div>' +
-      '<button data-do="addPerson">' + esc(T('addPerson')) + '</button></div><div class="sub" style="margin:8px 2px">' + rows.length + ' ' + esc(T('people')) + '</div><div id="list">' + rows.map(personRow).join('') + '</div></div>';
+      return { p: p, hs: hs, hay: hay, todo: hs.some(function (h) { return h.confirmed === 'no'; }), hasB: hs.some(function (h) { return h.kind === 'b'; }) };
+    });
+    var counts = { all: all.length, todo: all.filter(function (r) { return r.todo; }).length, b: all.filter(function (r) { return r.hasB; }).length };
+    var rows = all.filter(function (r) { return (ui.filter === 'all' || (ui.filter === 'todo' && r.todo) || (ui.filter === 'b' && r.hasB)) && (!q || q.split(/\s+/).every(function (w) { return r.hay.indexOf(w) >= 0; })); })
+      .sort(function (x, y) { return x.p.name.toLowerCase() < y.p.name.toLowerCase() ? -1 : 1; });
+    function chip(k, label) { return '<button class="' + (ui.filter === k ? 'on' : '') + '" data-do="filter" data-v="' + k + '">' + esc(label) + ' \u00b7 ' + counts[k] + '</button>'; }
+    return bar('<button class="small" data-do="settings">' + esc(T('switchOp')) + ' ' + esc(mem.me) + '</button>') + '<div class="main"><div class="row"><div class="search grow"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input id="q" aria-label="' + esc(T('search')) + '" placeholder="' + esc(T('search')) + '" value="' + esc(ui.q) + '" autocomplete="off"></div>' +
+      '<button class="gold" style="min-height:48px" data-do="addPerson">' + esc(T('addPerson')) + '</button></div><div class="filters">' + chip('all', T('fAll')) + chip('todo', T('notConfirmed')) + chip('b', T('fB')) + '</div>' +
+      '<div class="table"><div class="thead"><div>' + esc(T('name')) + '</div><div>' + esc(T('colRoom')) + '</div><div>' + esc(T('colHold')) + '</div><div>' + esc(T('colStatus')) + '</div></div>' + (rows.length ? rows.map(personRow).join('') : '<div class="person"><div class="sub">' + esc(T('noMatch')) + '</div></div>') + '</div></div>';
   },
   addPerson: function () {
-    return bar() + '<div class="main"><div class="card"><label>' + esc(T('name')) + '</label><input id="pn" autocomplete="off" autofocus><label>' + esc(T('role')) + '</label><input id="pr" autocomplete="off">' +
+    return bar() + '<div class="main narrow"><div class="card"><label>' + esc(T('name')) + '</label><input id="pn" autocomplete="off" autofocus><label>' + esc(T('role')) + '</label><input id="pr" autocomplete="off">' +
       '<label>' + esc(T('room')) + '</label><input id="pm" autocomplete="off"><p class="msg">' + esc(ui.msg) + '</p><div class="row"><button data-do="home">' + esc(T('cancel')) + '</button><button class="gold" data-do="savePerson">' + esc(T('save')) + '</button></div></div></div>';
   },
   person: function () {
     var p = S.people[ui.personId], d = ui.draft, hs = heldBy(p.id), full = isAdmin();
     var held = hs.length ? hs.map(function (h) {
       var on = d.in.indexOf(h.id) >= 0;
-      return '<div class="card row"><div class="grow"><div>' + esc(coreLine(h, mem.base.ui, full)) + '</div><div class="sub">' + (h.outDate ? esc(T('since')) + ' ' + esc(h.outDate) + ' ' : '') +
-        (h.confirmed === 'no' ? '<span class="chip amber">' + esc(T('notConfirmed')) + '</span>' : '') + (h.note && full ? '<div>' + esc(h.note) + '</div>' : '') + '</div></div>' +
+      return '<div class="card row"><div class="grow">' + itemRow(h, full) + '<div class="sub" style="margin:4px 0 0 34px">' + (h.outDate ? esc(T('since')) + ' ' + esc(fmtDay(h.outDate)) + ' ' : '') +
+        (h.confirmed === 'no' ? '<span class="chip amber">' + esc(T('notConfirmed')) + '</span>' : '') + (h.note && full ? '<div style="margin-top:4px">' + esc(h.note) + '</div>' : '') + '</div></div>' +
         '<div class="seg" style="width:230px"><button class="small' + (on ? '' : ' on') + '" data-do="keep" data-v="' + h.id + '">' + esc(T('keep')) + '</button><button class="small' + (on ? ' on' : '') + '" data-do="ret" data-v="' + h.id + '">' + esc(T('returning')) + '</button></div></div>';
     }).join('') : '<div class="sub">' + esc(T('nothing')) + '</div>';
-    var out = d.out.map(function (o, i) { return '<div class="card row"><div class="grow">' + esc(coreLine(o, mem.base.ui, full)) + '</div><button class="small" data-do="rm" data-v="' + i + '">' + esc(T('remove')) + '</button></div>'; }).join('');
+    var out = d.out.map(function (o, i) { return '<div class="card row"><div class="grow">' + itemRow(o, full) + '</div><button class="small" data-do="rm" data-v="' + i + '">' + esc(T('remove')) + '</button></div>'; }).join('');
     var hasC = hs.some(function (h) { return h.kind === 'c'; }) || d.out.some(function (o) { return o.kind === 'c'; });
     var form = '';
     if (d.form === 'a') form = '<div class="card"><div class="grid"><div><label>' + esc(T('f_tag')) + '</label><input id="f_tag" autocomplete="off" autocapitalize="characters" autofocus></div><div><label>' + esc(T('f_sub')) + '</label><input id="f_sub" autocomplete="off"></div>' +
@@ -124,34 +138,35 @@ var screens = {
     if (d.form === 'b') form = '<div class="card"><div class="grid"><div><label>' + esc(T('f_num')) + '</label><input id="f_num" inputmode="numeric" autocomplete="off" autofocus></div><div><label>' + esc(T('f_dock')) + '</label><input id="f_dock" inputmode="numeric" autocomplete="off"></div>' +
       '<div><label>' + esc(T('f_make')) + '</label><select id="f_make"><option value=""></option>' + (mem.base.ui.makes || []).map(function (m) { return '<option>' + esc(m) + '</option>'; }).join('') + '</select></div></div><p class="msg">' + esc(ui.msg) + '</p><div class="row"><button data-do="form" data-v="">' + esc(T('cancel')) + '</button><button class="gold" data-do="addItem">' + esc(T('add')) + '</button></div></div>';
     var n = d.out.length + d.in.length;
-    return bar('<button class="small" data-do="home">' + esc(T('back')) + '</button>') + '<div class="main"><div class="row"><div class="grow"><div style="font-size:24px;font-weight:700">' + esc(p.name) + '</div><div class="sub">' + esc([p.role, p.room || T('noRoom')].filter(Boolean).join(' · ')) + '</div></div></div>' +
+    return bar('<button class="small" data-do="home">' + esc(T('back')) + '</button>') + '<div class="main narrow" style="max-width:900px"><div class="row"><div class="grow"><div class="name">' + esc(p.name) + '</div><div class="sub">' + esc([p.role, p.room || T('noRoom')].filter(Boolean).join(' · ')) + '</div></div></div>' +
       '<h2>' + esc(T('hasNow')) + '</h2>' + held + '<h2>' + esc(T('giving')) + '</h2>' + out + form +
       (d.form ? '' : '<div class="row" style="flex-wrap:wrap"><button data-do="form" data-v="a">' + esc(T('addA')) + '</button><button data-do="form" data-v="b">' + esc(T('addB')) + '</button>' + (hasC ? '' : '<button data-do="addC">' + esc(T('addC')) + '</button>') + '</div>') +
       '</div><div class="foot"><button class="gold" data-do="toSign"' + (n ? '' : ' disabled') + '>' + esc(p.nosig === 'yes' ? T('noSigSave') : T('toSign')) + '</button></div>';
   },
   sign: function () {
-    var p = S.people[ui.personId], d = ui.draft, L = mem.base.ui;
-    var outs = d.out.map(function (o) { return '<li>' + esc(coreLine(o, L, false)) + '</li>'; }).join('');
-    var ins = d.in.map(function (id) { return '<li>' + esc(coreLine(S.holdings[id], L, false)) + '</li>'; }).join('');
+    var p = S.people[ui.personId], d = ui.draft;
+    var outs = d.out.map(function (o) { return itemRow(o, false); }).join('');
+    var ins = d.in.map(function (id) { return itemRow(S.holdings[id], false); }).join('');
     var st = outs && ins ? T('stBoth') : outs ? T('stOut') : T('stIn');
-    return '<div class="sign"><div class="who">' + esc(p.name) + '</div><div class="lists">' + (outs ? '<div><h3>' + esc(T('receiving')) + '</h3><ul>' + outs + '</ul></div>' : '') + (ins ? '<div><h3>' + esc(T('returningHead')) + '</h3><ul>' + ins + '</ul></div>' : '') + '</div>' +
-      '<div class="st">' + esc(st) + '</div><div class="sigwrap"><canvas id="sig"></canvas><span>' + esc(T('signHere')) + '</span></div>' +
+    var day = new Date().toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+    return '<div class="sign"><div class="top"><div class="who">' + esc(p.name) + '</div><div class="sub" style="font-size:16px">' + esc(day) + '</div></div><div class="lists">' + (outs ? '<div><h3>' + esc(T('receiving')) + '</h3>' + outs + '</div>' : '') + (ins ? '<div class="ins"><h3 class="in">' + esc(T('returningHead')) + '</h3>' + ins + '</div>' : '') + '</div>' +
+      '<div class="st">' + esc(st) + '</div><div class="sigwrap"><i></i><canvas id="sig"></canvas><span>' + esc(T('signHere')) + '</span></div>' +
       '<div class="btns"><div class="row"><button data-do="person">' + esc(T('back')) + '</button><button data-do="clearSig">' + esc(T('clear')) + '</button></div><button class="gold" id="done" data-do="done" disabled>' + esc(T('done')) + '</button></div></div>';
   },
   thanks: function () {
-    return '<div class="bar" id="bar"><h1>' + esc(T('title')) + '</h1></div><div class="center"><div class="big">' + esc(T('thanks')) + '</div><div style="font-size:22px">' + esc(T('handBack')) + '</div></div>';
+    return '<div class="bar" id="bar"><h1>' + esc(T('title')) + '</h1></div><div class="center"><div class="big" style="font-size:56px">' + esc(T('thanks')) + '</div></div>';
   },
   after: function () {
-    var v = mem.last ? S.visits[mem.last.id] : null, p = v ? S.people[v.personId] : null, L = mem.base.ui;
+    var v = mem.last ? S.visits[mem.last.id] : null, p = v ? S.people[v.personId] : null;
     if (!v) return bar() + '<div class="main"><button data-do="home">' + esc(T('back')) + '</button></div>';
-    var lines = v.made.concat(v.back).map(function (id) { return '<li>' + (v.made.indexOf(id) >= 0 ? esc(T('receiving')) : esc(T('returningHead'))) + ': ' + esc(coreLine(S.holdings[id], L, isAdmin())) + '</li>'; }).join('');
-    return bar() + '<div class="main"><div class="card"><div style="font-size:22px;font-weight:700">' + esc(v.voided ? T('voided') : T('saved')) + ': ' + esc(p ? p.name : '') + '</div><ul>' + lines + '</ul>' +
+    var lines = v.made.concat(v.back).map(function (id) { return '<div class="row" style="margin:6px 0"><span class="chip' + (v.made.indexOf(id) >= 0 ? ' green' : ' amber') + '">' + (v.made.indexOf(id) >= 0 ? esc(T('receiving')) : esc(T('returningHead'))) + '</span>' + itemRow(S.holdings[id], isAdmin()) + '</div>'; }).join('');
+    return bar() + '<div class="main narrow"><div class="card"><div class="name" style="font-size:24px;margin-bottom:8px">' + esc(v.voided ? T('voided') : T('saved')) + ': ' + esc(p ? p.name : '') + '</div>' + lines +
       (v.voided ? '' : (ui.voiding ? '<label>' + esc(T('voidWho')) + '</label><div style="max-width:240px"><input id="pin" type="password" inputmode="numeric" autocomplete="off" autofocus></div>' : '')) + '<p class="msg">' + esc(ui.msg) + '</p>' +
       '<div class="row"><button class="gold" data-do="home">' + esc(T('back')) + '</button>' + (v.voided ? '' : '<button class="danger" data-do="void">' + esc(T('voidIt')) + '</button>') + '</div></div></div>';
   },
   settings: function () {
     var me = S.ops[mem.me] || {};
-    return bar('<button class="small" data-do="home">' + esc(T('back')) + '</button>') + '<div class="main"><h2>' + esc(T('switchOp')) + ': ' + esc(mem.me) + '</h2><div class="row"><button data-do="who">' + esc(T('switchOp')) + '</button></div>' +
+    return bar('<button class="small" data-do="home">' + esc(T('back')) + '</button>') + '<div class="main narrow"><h2>' + esc(T('switchOp')) + ': ' + esc(mem.me) + '</h2><div class="row"><button data-do="who">' + esc(T('switchOp')) + '</button></div>' +
       '<h2>' + esc(T('setPin')) + '</h2><div class="card"><label>' + (me.hash ? esc(T('enterPin')) : '') + '</label>' + (me.hash ? '<div style="max-width:240px"><input id="oldpin" type="password" inputmode="numeric" autocomplete="off"></div>' : '') +
       '<label>' + esc(T('newPin')) + '</label><div style="max-width:240px"><input id="newpin" type="password" inputmode="numeric" autocomplete="off"></div><p class="msg">' + esc(ui.msg) + '</p><button data-do="setPin">' + esc(T('setPin')) + '</button></div>' +
       '<h2>' + esc(T('lastSync')) + '</h2><div class="card row"><div class="grow">' + esc(mem.lastSync ? new Date(mem.lastSync).toLocaleString() : T('never')) + '<div class="sub">' + mem.queue.length + ' ' + esc(T('waiting')) + (ui.syncErr && mem.queue.length ? ' (' + esc(ui.syncErr) + ')' : '') + '</div></div><button data-do="syncNow">' + esc(T('syncNow')) + '</button></div>' +
@@ -160,16 +175,16 @@ var screens = {
   }
 };
 function personRow(r) {
-  var p = r.p, unc = r.hs.some(function (h) { return h.confirmed === 'no'; });
-  return '<div class="person" data-do="open" data-v="' + esc(p.id) + '"><div class="grow"><div class="n">' + esc(p.name) + '</div><div class="sub">' + esc([p.role, p.room || T('noRoom')].filter(Boolean).join(' · ')) + '</div></div>' +
-    (unc ? '<span class="chip amber">' + esc(T('notConfirmed')) + '</span>' : '') + '<span class="chip">' + r.hs.length + '</span></div>';
+  var p = r.p;
+  return '<div class="person" data-do="open" data-v="' + esc(p.id) + '"><div class="n">' + esc(p.name) + '</div><div class="rm">' + esc(p.room || T('noRoom')) + '</div><div class="hold">' + esc(shortHold(r.hs)) + '</div><div class="st">' +
+    (r.todo ? '<span class="chip amber">' + esc(T('notConfirmed')) + '</span>' : r.hs.length ? '<span class="chip green">' + esc(T('confirmed')) + '</span>' : '') + '</div></div>';
 }
 
 /* ---------- signature ---------- */
 function startSig() {
   var c = document.getElementById('sig'), r = c.getBoundingClientRect(), dpr = Math.min(window.devicePixelRatio || 1, 2);
   c.width = Math.round(r.width * dpr); c.height = Math.round(r.height * dpr);
-  var x = c.getContext('2d'); x.scale(dpr, dpr); x.lineWidth = 2.4; x.lineCap = 'round'; x.lineJoin = 'round'; x.strokeStyle = '#111';
+  var x = c.getContext('2d'); x.scale(dpr, dpr); x.lineWidth = 2.6; x.lineCap = 'round'; x.lineJoin = 'round'; x.strokeStyle = '#111';
   sig = { c: c, x: x, ink: 0, down: false };
   function pt(e) { var b = c.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; }
   c.onpointerdown = function (e) { e.preventDefault(); c.setPointerCapture(e.pointerId); sig.down = true; var p = pt(e); x.beginPath(); x.moveTo(p[0], p[1]); sig.lp = p; };
@@ -203,6 +218,7 @@ var actions = {
   who: function () { go('who'); },
   unlock: function () { var op = ui.lockFor || mem.me; checkPin(op, val('pin')).then(function (ok) { if (ok) { mem.me = op; put('me'); ui.lockFor = ''; lastTouch = Date.now(); go('home'); } else { ui.msg = T('wrongPin'); render(); } }); },
   home: function () { ui.draft = null; go('home'); },
+  filter: function (v) { ui.filter = v; render(); },
   settings: function () { go('settings'); },
   after: function () { ui.voiding = false; go('after'); },
   addPerson: function () { go('addPerson'); },
