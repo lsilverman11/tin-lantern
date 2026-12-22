@@ -1,5 +1,5 @@
 'use strict';
-var VERSION = '0.6.0';
+var VERSION = '0.6.1';
 var IDLE_MS = 30 * 60 * 1000;
 var db, mem = { cfg: null, base: null, queue: [], me: '', last: null, lastSync: '', device: '', mode: 'one' };
 var ui = { screen: 'boot', lq: '', lt: 'a', ls: 'num', q: '', filter: 'all', sort: 'name', personId: '', draft: null, msg: '', lockedAt: 0, unlocked: false };
@@ -227,7 +227,7 @@ var screens = {
     var held = hs.length ? hs.map(function (h) {
       var on = d.in.indexOf(h.id) >= 0;
       return '<div class="card row"><div class="grow">' + itemRow(h, full) + '<div class="sub" style="margin:4px 0 0 34px">' + (h.outDate ? esc(T('since')) + ' ' + esc(fmtDay(h.outDate)) + ' ' : '') +
-        (h.confirmed === 'no' ? '<span class="chip amber">' + esc(T('notConfirmed')) + '</span>' : '') + (h.note && full ? '<div style="margin-top:4px">' + esc(h.note) + '</div>' : '') + (h.flag === 'yes' ? '<div style="margin-top:6px"><span class="chip amber">' + esc(T('flag')) + '</span> <button class="small" data-do="resolve" data-v="' + h.id + '">' + esc(T('markFixed')) + '</button>' + problems(h) + '</div>' : '') + '</div></div>' +
+        (h.confirmed === 'no' ? '<span class="chip amber">' + esc(T('notConfirmed')) + '</span>' : '') + (h.note && full ? '<div style="margin-top:4px">' + esc(h.note) + '</div>' : '') + (h.flag === 'yes' ? '<div style="margin-top:6px"><span class="chip amber">' + esc(T('flag')) + '</span> ' + (full && ui.fixing !== h.id ? '<button class="small" data-do="resolve" data-v="' + h.id + '">' + esc(T('markFixed')) + '</button>' : '') + problems(h) + (full && ui.fixing === h.id ? '<div class="row" style="margin-top:8px"><input id="fixnote" class="grow" autocomplete="off" placeholder="' + esc(T('fixNote')) + '" autofocus><button class="small" data-do="fixCancel">' + esc(T('cancel')) + '</button><button class="small gold" data-do="resolveSave">' + esc(T('save')) + '</button></div>' : '') + '</div>' : '') + '</div></div>' +
         '<div class="seg" style="width:230px"><button class="small' + (on ? '' : ' on') + '" data-do="keep" data-v="' + h.id + '">' + esc(T('keep')) + '</button><button class="small' + (on ? ' on' : '') + '" data-do="ret" data-v="' + h.id + '">' + esc(T('returning')) + '</button></div></div>';
     }).join('') : '<div class="sub">' + esc(T('nothing')) + '</div>';
     var out = d.out.map(function (o, i) { return '<div class="card row"><div class="grow">' + itemRow(o, full) + '</div><button class="small" data-do="rm" data-v="' + i + '">' + esc(T('remove')) + '</button></div>'; }).join('');
@@ -258,7 +258,7 @@ var screens = {
     var open = hs.some(function (h) { return !(d.items[h.id] || {}).result; }), ready = auditReady(d, hs);
     return bar('<button class="small" data-do="home">' + esc(T('back')) + '</button>') + band() + '<div class="main narrow" style="max-width:980px"><div class="row"><div class="grow"><div class="name">' + esc(p.name) + '</div><div class="sub">' + esc([p.role, p.room || T('noRoom')].filter(Boolean).join(' \u00b7 ')) + '</div></div>' +
       (open && hs.length > 1 ? '<button data-do="auAll">' + esc(T('auAllOk')) + '</button>' : '') + '</div><h2>' + esc(T('hasNow')) + '</h2>' + (cards || '<div class="sub">' + esc(T('auNone')) + '</div>') + '<h2>' + esc(T('auExtra')) + '</h2>' + addArea(d, p, hs, full) +
-      '</div><div class="foot"><span class="sub grow">' + (ready ? '' : esc(T('auAnswer'))) + '</span><button class="gold" data-do="toSign"' + (ready ? '' : ' disabled') + '>' + esc(p.nosig === 'yes' ? T('noSigSave') : T('toSign')) + '</button></div>';
+      '</div><div class="foot"><span class="sub grow">' + (ready ? '' : esc(T('auAnswer'))) + '</span><button class="gold" data-do="toSign"' + (ready ? '' : ' disabled') + '>' + esc(!sigNeeded(d) ? T('auSave') : p.nosig === 'yes' ? T('noSigSave') : T('toSign')) + '</button></div>';
   },
   ret: function () {
     var p = S.people[ui.personId], d = ui.draft, hs = heldBy(p.id), full = isAdmin(), y = String(yrNow()), L = mem.base.ui, col = { 'in': 'ok', keep: 'fix', lost: 'gone' };
@@ -295,8 +295,9 @@ var screens = {
       var w = mem.base.ui.whys || {};
       outs = hs.filter(function (h) { return d.items[h.id].result !== 'gone'; }).map(function (h) { return itemRow(fixed(h, d.items[h.id]), false); }).join('') + d.out.map(function (o) { return itemRow(o, false); }).join('');
       ins = hs.filter(function (h) { return d.items[h.id].result === 'gone'; }).map(function (h) { var a = d.items[h.id]; return '<div class="item">' + icon(h.kind) + '<span>' + esc(coreLine(h, mem.base.ui, false)) + ' <span class="sub">(' + esc(w[a.reason] || '') + (a.reason === 'gave' && S.people[a.to] ? ': ' + esc(S.people[a.to].name) : '') + ')</span></span></div>'; }).join('');
+      st = [T('stAu1'), outs ? T('stAu2') : '', hs.some(function (h) { var a = d.items[h.id]; return a.result === 'gone' && a.reason === 'lost'; }) ? T('stAu3') : ''].filter(Boolean).join(' ');
       if (!outs) outs = '<div class="item"><span>' + esc(T('auNothing')) + '</span></div>';
-      st = T('stAudit'); h1 = T('auHave'); h2 = T('auNot');
+      h1 = T('auHave'); h2 = T('auNot');
     } else if (d.kind === 'return') {
       function pick(r) { return hs.filter(function (h) { return (d.ans[h.id] || {}).r === r; }); }
       var kp = pick('keep'), lo = pick('lost');
@@ -377,6 +378,7 @@ function outCount(d) { return d.out.length + Object.keys(d.ans).length + Object.
 function sigNeeded(d) {
   if (d.kind === 'return') return Object.keys(d.ans).some(function (k) { return d.ans[k].r === 'in' || d.ans[k].r === 'lost'; });
   if (d.kind === 'signout') return outCount(d) > 0;
+  if (d.kind === 'audit') return d.out.length > 0 || Object.keys(d.items).some(function (k) { var r = d.items[k].result; return r === 'fix' || r === 'gone'; });
   return true;
 }
 function finishVisit(png) {
@@ -393,7 +395,7 @@ function finishVisit(png) {
   ev = enqueue(ev);
   mem.last = { id: ev.id, by: mem.me }; put('last');
   ui.draft = null; ui.voiding = false;
-  go(png ? 'thanks' : 'after');
+  if (!png && d.kind === 'audit') { ui.q = ''; go('home'); } else go(png ? 'thanks' : 'after');
 }
 var actions = {
   connect: function () {
@@ -418,7 +420,7 @@ var actions = {
     var id = 'p-' + rid(); enqueue({ type: 'person', person: { id: id, name: name, role: val('pr'), room: val('pm'), active: 'yes' } });
     ui.q = ''; go('person', { personId: id, draft: newDraft() });
   },
-  open: function (v) { if (isAudit()) go('audit', { personId: v, draft: newAudit() }); else if (isOut()) go('signout', { personId: v, draft: newOut() }); else if (isRet()) go('ret', { personId: v, draft: newRet() }); else go('person', { personId: v, draft: newDraft() }); },
+  open: function (v) { ui.fixing = ''; if (isAudit()) go('audit', { personId: v, draft: newAudit() }); else if (isOut()) go('signout', { personId: v, draft: newOut() }); else if (isRet()) go('ret', { personId: v, draft: newRet() }); else go('person', { personId: v, draft: newDraft() }); },
   setMode: function (v) { mem.mode = v; put('mode'); ui.filter = v === 'one' ? 'all' : 'todo'; render(); },
   backDraft: function () { var k = ui.draft.kind; go(k === 'audit' ? 'audit' : k === 'return' ? 'ret' : k === 'signout' ? 'signout' : 'person'); },
   qa: function (v) { var a = v.charAt(0), rest = v.slice(2), k = rest.split(':')[0], c = qSlot(rest.slice(k.length + 1)); if (!c) return; if (c[k] && c[k].a === a) delete c[k]; else c[k] = { a: a, note: (c[k] || {}).note || '' }; render(); if (a === 'n' && c[k]) { var box = app.querySelector('[data-qnote="' + rest + '"]'); if (box) box.focus(); } },
@@ -428,7 +430,9 @@ var actions = {
   oAns: function (v) { var k = v.split(':')[0], id = v.slice(k.length + 1), d = ui.draft; if (d.ans[id] === k) delete d.ans[id]; else d.ans[id] = k; render(); },
   oGive: function (v) { ui.draft.give[v.slice(2)] = v.charAt(0) === '1'; render(); },
   addHr: function () { ui.draft.out.push({ kind: 'c', hr: 'yes' }); render(); },
-  resolve: function (v) { enqueue({ type: 'resolve', holdingId: v, personId: ui.personId }); render(); },
+  resolve: function (v) { if (!isAdmin()) return; ui.fixing = v; render(); },
+  fixCancel: function () { ui.fixing = ''; render(); },
+  resolveSave: function () { if (!isAdmin() || !ui.fixing) return; enqueue({ type: 'resolve', holdingId: ui.fixing, personId: ui.personId, note: val('fixnote') }); ui.fixing = ''; render(); },
   sort: function (v) { ui.sort = v; render(); },
   auBack: function () { go('audit'); },
   au: function (v) {
@@ -522,7 +526,7 @@ app.addEventListener('change', function (e) {
 });
 app.addEventListener('keydown', function (e) {
   if (e.key !== 'Enter') return;
-  var map = { code: 'connect', pin: ui.screen === 'lock' ? 'unlock' : 'void', f_tag: 'addItem', f_sub: 'addItem', f_place: 'addItem', f_num: 'addItem', f_dock: 'addItem', pm: 'savePerson' };
+  var map = { fixnote: 'resolveSave', code: 'connect', pin: ui.screen === 'lock' ? 'unlock' : 'void', f_tag: 'addItem', f_sub: 'addItem', f_place: 'addItem', f_num: 'addItem', f_dock: 'addItem', pm: 'savePerson' };
   var a = map[e.target.id]; if (a) actions[a]();
 });
 /* double tap on the title bar of the thank-you screen returns to the operator */

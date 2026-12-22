@@ -62,7 +62,7 @@ function coreApply(S, ev) {
       } else {
         if (it.result === 'fix' && it.fix) { for (var f in it.fix) h[f] = it.fix[f]; h.why = 'fix'; } else h.why = 'ok';
         h.confirmed = 'audited';
-        if (it.checks) { h.checks = it.checks; h.flag = coreBad(it.checks); if (h.flag) h.flagDone = ''; }
+        if (it.checks) { h.checks = it.checks; h.flag = coreBad(it.checks); if (h.flag) { h.flagDone = ''; h.flagNote = ''; } }
       }
     });
     (ev.out || []).forEach(function (o, n) {
@@ -84,7 +84,7 @@ function coreApply(S, ev) {
     v.voided = 'yes'; v.voidedBy = ev.by || ''; v.voidedAt = ev.t || '';
   } else if (ev.type === 'resolve') {
     var rh = S.holdings[ev.holdingId];
-    if (rh) { rh.flag = ''; rh.flagDone = ev.d || coreDay(ev.t); }
+    if (rh) { rh.flag = ''; rh.flagDone = ev.d || coreDay(ev.t); rh.flagNote = ev.note || ''; }
   } else if (ev.type === 'person') {
     var p = ev.person || {};
     if (!p.id) return;
