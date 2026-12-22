@@ -1,5 +1,5 @@
 'use strict';
-var VERSION = '0.2.0';
+var VERSION = '0.2.1';
 var IDLE_MS = 30 * 60 * 1000;
 var db, mem = { cfg: null, base: null, queue: [], me: '', last: null, lastSync: '', device: '' };
 var ui = { screen: 'boot', q: '', filter: 'all', personId: '', draft: null, msg: '', lockedAt: 0, unlocked: false };
@@ -82,6 +82,7 @@ function shortHold(hs, full) {
 }
 function itemRow(h, full) { return '<div class="item">' + icon(h.kind) + '<span>' + esc(coreLine(h, mem.base.ui, full)) + '</span></div>'; }
 function render() {
+  if (mem.base && mem.base.ui && mem.base.ui.title) document.title = mem.base.ui.title;
   var f = screens[ui.screen] || screens.home;
   app.innerHTML = f();
   if (ui.screen === 'sign') startSig();
