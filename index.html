@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Connection test</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#1E1F22">
+<style>
+  body{margin:0;font-family:system-ui,Arial,sans-serif;background:#1E1F22;color:#F4EFE3}
+  main{max-width:620px;margin:0 auto;padding:28px 20px}
+  h1{font-size:22px;margin:0 0 18px;color:#C9A24A}
+  .row{background:#2A2B2F;border-radius:10px;padding:14px 16px;margin:10px 0;font-size:17px}
+  .row b{display:inline-block;min-width:190px;font-weight:600}
+  button{font-size:18px;padding:14px 20px;border:0;border-radius:10px;background:#C9A24A;color:#151618;font-weight:700;margin:8px 8px 8px 0}
+  button.plain{background:#2A2B2F;color:#F4EFE3;border:1px solid #55565c}
+  #log{font-size:14px;white-space:pre-wrap;color:#c9c4b8;margin-top:14px}
+</style>
+</head>
+<body>
+<main>
+  <h1>Connection test</h1>
+  <div class="row"><b>Internet</b><span id="net"></span></div>
+  <div class="row"><b>Works offline</b><span id="sw">Checking</span></div>
+  <div class="row"><b>Waiting to send</b><span id="q">0</span></div>
+  <div class="row"><b>Sent so far</b><span id="sent">0</span></div>
+  <button id="add">Add a test entry</button>
+  <button id="sync" class="plain">Send now</button>
+  <div id="log"></div>
+</main>
+<script>
+const URL_ = 'https://script.google.com/macros/s/AKfycbwxHTVuuLl85sZxZRqejzguSUfIrtuUtqo70g_SErTFkGF0NlaKf83vZK8JjZdCKA4N/exec';
+const $ = id => document.getElementById(id);
+const get = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (e) { return d; } };
+const set = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
+const log = m => { $('log').textContent = new Date().toLocaleTimeString() + '  ' + m + '\n' + $('log').textContent; };
+function show() {
+  $('net').textContent = navigator.onLine ? 'Online' : 'Offline';
+  $('q').textContent = get('queue', []).length;
+  $('sent').textContent = get('sent', 0);
+}
+let busy = false;
+async function sync() {
+  if (busy) return; busy = true;
+  try {
+    let q = get('queue', []);
+    while (q.length && navigator.onLine) {
+      const r = await fetch(URL_, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(q[0]) });
+      const j = await r.json();
+      if (!j.ok) throw new Error('not ok');
+      q = get('queue', []); q.shift(); set('queue', q); set('sent', get('sent', 0) + 1);
+      log('Sent entry made at ' + j.at); show();
+    }
+  } catch (e) { log('Could not send yet; will try again. (' + e.message + ')'); }
+  busy = false; show();
+}
+$('add').onclick = () => { const q = get('queue', []); q.push({ id: Date.now() + '-' + Math.random().toString(36).slice(2, 8), made: new Date().toISOString() }); set('queue', q); log('Entry saved on this device'); show(); sync(); };
+$('sync').onclick = sync;
+addEventListener('online', () => { show(); sync(); });
+addEventListener('offline', show);
+setInterval(() => { show(); if (get('queue', []).length) sync(); }, 15000);
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready).then(() => { $('sw').textContent = 'Yes, ready'; }).catch(e => { $('sw').textContent = 'No: ' + e.message; });
+} else { $('sw').textContent = 'Not supported in this browser'; }
+show(); sync();
+</script>
+</body>
+</html>
