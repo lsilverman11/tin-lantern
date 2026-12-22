@@ -1,5 +1,5 @@
 'use strict';
-var VERSION = '0.4.1';
+var VERSION = '0.4.2';
 var IDLE_MS = 30 * 60 * 1000;
 var db, mem = { cfg: null, base: null, queue: [], me: '', last: null, lastSync: '', device: '', mode: 'one' };
 var ui = { screen: 'boot', q: '', filter: 'all', sort: 'name', personId: '', draft: null, msg: '', lockedAt: 0, unlocked: false };
@@ -132,7 +132,7 @@ function render() {
   var a = app.querySelector('[autofocus]'); if (a) a.focus();
   if (document.getElementById('e_tag')) roomHelp('e_tag', 'e_place'); else if (document.getElementById('f_tag')) roomHelp('f_tag', 'f_place');
 }
-function go(screen, more) { ui.screen = screen; ui.msg = ''; if (more) for (var k in more) ui[k] = more[k]; render(); }
+function go(screen, more) { if (fresh && screen === 'home') { location.reload(); return; } ui.screen = screen; ui.msg = ''; if (more) for (var k in more) ui[k] = more[k]; render(); }
 
 var screens = {
   setup: function () {
@@ -413,4 +413,11 @@ openDb().then(kvAll).then(function (all) {
   else go('home');
   sync();
 });
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () {});
+/* pick up new versions by itself: reload when a new version has taken over, but never in the middle of a visit */
+var fresh = false;
+function safeToReload() { return ['home', 'who', 'lock', 'setup', 'settings'].indexOf(ui.screen) >= 0; }
+if ('serviceWorker' in navigator) {
+  var hadController = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', function () { if (!hadController) { hadController = true; return; } fresh = true; if (safeToReload()) location.reload(); });
+  navigator.serviceWorker.register('sw.js').then(function (reg) { setInterval(function () { if (navigator.onLine) reg.update().catch(function () {}); }, 10 * 60 * 1000); }).catch(function () {});
+}
