@@ -94,3 +94,10 @@ h2{font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:#5F6865;ma
 .edit{margin-top:12px;padding-top:4px;border-top:1px solid #BDB7A8}
 .edit .seg{flex-wrap:wrap}
 @media (max-width:820px){.band{padding:8px 16px}.bar .modes button{min-width:0}}
+
+.thead.lu,.person.lu{grid-template-columns:90px minmax(0,1fr) minmax(0,1.2fr)}
+.thead.lw,.person.lw{grid-template-columns:90px minmax(0,1.4fr) minmax(0,1fr) 110px minmax(0,1fr)}
+.person.lu{align-items:center}.person.lu:hover{background:transparent}
+.thead.lu div:last-child,.thead.lw div:last-child{text-align:left;min-width:0}
+@media (max-width:820px){.person.lu,.person.lw{grid-template-columns:70px minmax(0,1fr)}.person.lu>div:nth-child(3){grid-column:1 / -1}.person.lw>div:nth-child(n+3){grid-column:2}}
+.person.lu .hold{padding:10px 0;line-height:1.35}

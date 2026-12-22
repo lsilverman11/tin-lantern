@@ -1,8 +1,8 @@
 'use strict';
-var VERSION = '0.4.2';
+var VERSION = '0.5.0';
 var IDLE_MS = 30 * 60 * 1000;
 var db, mem = { cfg: null, base: null, queue: [], me: '', last: null, lastSync: '', device: '', mode: 'one' };
-var ui = { screen: 'boot', q: '', filter: 'all', sort: 'name', personId: '', draft: null, msg: '', lockedAt: 0, unlocked: false };
+var ui = { screen: 'boot', lq: '', lt: 'a', ls: 'num', q: '', filter: 'all', sort: 'name', personId: '', draft: null, msg: '', lockedAt: 0, unlocked: false };
 var S = null, lastTouch = Date.now(), syncing = false, sig = null;
 var app = document.getElementById('app');
 
@@ -160,9 +160,36 @@ var screens = {
       .sort(function (x, y) { var a = (ui.sort === 'room' ? roomKey(x.p) : '') + x.p.name.toLowerCase(), b = (ui.sort === 'room' ? roomKey(y.p) : '') + y.p.name.toLowerCase(); return a < b ? -1 : 1; });
     function chip(k, label) { return '<button class="' + (ui.filter === k ? 'on' : '') + '" data-do="filter" data-v="' + k + '">' + esc(label) + ' \u00b7 ' + counts[k] + '</button>'; }
     var modes = '<div class="seg modes"><button class="small' + (isAudit() ? '' : ' on') + '" data-do="setMode" data-v="one">' + esc(T('mOne')) + '</button><button class="small' + (isAudit() ? ' on' : '') + '" data-do="setMode" data-v="audit">' + esc(T('mAudit')) + '</button></div>';
-    return bar(modes + '<button class="small" data-do="settings">' + esc(T('switchOp')) + ' ' + esc(mem.me) + '</button>') + band() + '<div class="main"><div class="row"><div class="search grow"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input id="q" aria-label="' + esc(T('search')) + '" placeholder="' + esc(T('search')) + '" value="' + esc(ui.q) + '" autocomplete="off"></div>' +
+    return bar(modes + '<button class="small" data-do="lookup">' + esc(T('lookup')) + '</button><button class="small" data-do="settings">' + esc(T('switchOp')) + ' ' + esc(mem.me) + '</button>') + band() + '<div class="main"><div class="row"><div class="search grow"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input id="q" aria-label="' + esc(T('search')) + '" placeholder="' + esc(T('search')) + '" value="' + esc(ui.q) + '" autocomplete="off"></div>' +
       '<button class="gold" style="min-height:48px" data-do="addPerson">' + esc(T('addPerson')) + '</button></div><div class="filters">' + (isAudit() ? chip('todo', T('auTodo')) + chip('done', T('auDid')) + chip('all', T('fAll')) : chip('all', T('fAll')) + chip('todo', T('notConfirmed')) + chip('b', T('fB'))) + '<span class="grow"></span><span class="sub">' + esc(T('sortBy')) + '</span><button class="' + (ui.sort === 'name' ? 'on' : '') + '" data-do="sort" data-v="name">' + esc(T('sName')) + '</button><button class="' + (ui.sort === 'room' ? 'on' : '') + '" data-do="sort" data-v="room">' + esc(T('sRoom')) + '</button></div>' +
       '<div class="table"><div class="thead"><div>' + esc(T('name')) + '</div><div>' + esc(T('role')) + '</div><div>' + esc(T('colRoom')) + '</div><div>' + esc(T('colHold')) + '</div><div>' + esc(T('colStatus')) + '</div></div>' + (rows.length ? rows.map(personRow).join('') : '<div class="person"><div class="sub">' + esc(T('noMatch')) + '</div></div>') + '</div></div>';
+  },
+  lookup: function () {
+    var raw = ui.lq.trim(), q = raw.toUpperCase(), L = mem.base.ui, full = isAdmin(), rooms = L.rooms || {}, doors = L.doors || {};
+    var out = Object.keys(S.holdings).map(function (k) { return S.holdings[k]; }).filter(function (h) { return h.status === 'out' && S.people[h.personId]; });
+    function who(h) { var p = S.people[h.personId]; return '<button class="small" data-do="open" data-v="' + esc(p.id) + '">' + esc(p.name) + (h.kind === 'a' && h.mode === 'l' ? ' (' + esc(T('m_l')) + ')' : '') + (h.sub ? ', ' + esc(T('a_sub')) + ' ' + esc(h.sub) : '') + '</button>'; }
+    var body;
+    if (ui.lt === 'a') {
+      var codes = {}; Object.keys(rooms).concat(Object.keys(doors)).forEach(function (c) { codes[c] = 1; }); out.forEach(function (h) { if (h.kind === 'a' && h.tag) codes[h.tag] = 1; });
+      var rows = Object.keys(codes).map(function (c) { var hs = out.filter(function (h) { return h.kind === 'a' && h.tag === c; }); return { c: c, rooms: rooms[c] || [], doors: doors[c] || [], hs: hs, names: hs.map(function (h) { return S.people[h.personId].name.toUpperCase(); }).join(' ') }; });
+      var exact = rows.filter(function (r) { return r.c === q; });
+      if (q) rows = exact.length ? exact : rows.filter(function (r) { return r.c.indexOf(q) >= 0 || r.rooms.indexOf(raw) >= 0 || r.rooms.indexOf(q) >= 0 || r.names.indexOf(q) >= 0 || r.doors.join(' ').toUpperCase().indexOf(q) >= 0; });
+      rows.sort(function (x, y) { var a = /^([A-Z' ]+)(\d*)/.exec(x.c) || [], b = /^([A-Z' ]+)(\d*)/.exec(y.c) || []; return a[1] === b[1] ? (+a[2] || 0) - (+b[2] || 0) : (a[1] < b[1] ? -1 : 1); });
+      body = '<div class="table"><div class="thead lu"><div>' + esc(T('luCode')) + '</div><div>' + esc(T('luOpens')) + '</div><div>' + esc(T('luWho')) + '</div></div>' + (rows.length ? rows.map(function (r) {
+        var opens = (r.rooms.length ? esc(T('luRooms')) + ' ' + esc(r.rooms.join(', ')) : '') + (r.doors.length ? (r.rooms.length ? '. ' + esc(T('luAlso')) + ': ' : '') + esc(r.doors.join(', ')) : '');
+        return '<div class="person lu" style="cursor:default"><div class="n" style="font-size:18px">' + esc(r.c) + '</div><div class="hold">' + (opens || '<span class="chip amber">' + esc(T('luNotOn')) + '</span>') + '</div><div class="row" style="flex-wrap:wrap;gap:6px;padding:8px 0">' + (r.hs.length ? r.hs.map(who).join('') : '<span class="sub">' + esc(T('luNobody')) + '</span>') + '</div></div>';
+      }).join('') : '<div class="person"><div class="sub">' + esc(T('luNone')) + '</div></div>') + '</div>';
+    } else {
+      function age(h) { var m = /(\d{1,2})\s*[\/\-]\s*(\d{4})/.exec(h.cell || '') || /()(\d{4})/.exec(h.cell || ''); return m ? (+m[2]) * 12 + (+m[1] || 1) : 0; }
+      var ws = out.filter(function (h) { return h.kind === 'b'; }).filter(function (h) { var p = S.people[h.personId]; return !q || h.num === raw || (!/^\d+$/.test(raw) && ((h.make || '') + ' ' + p.name + ' ' + (h.cell || '')).toUpperCase().indexOf(q) >= 0); });
+      ws.sort(function (x, y) { return ui.ls === 'batt' ? age(x) - age(y) || (+x.num || 0) - (+y.num || 0) : (+x.num || 9999) - (+y.num || 9999); });
+      body = '<div class="filters"><span class="sub">' + esc(T('sortBy')) + '</span><button class="' + (ui.ls === 'num' ? 'on' : '') + '" data-do="ls" data-v="num">' + esc(T('luSortNum')) + '</button><button class="' + (ui.ls === 'batt' ? 'on' : '') + '" data-do="ls" data-v="batt">' + esc(T('luSortBatt')) + '</button></div>' +
+        '<div class="table"><div class="thead lw"><div>' + esc(T('luNum')) + '</div><div>' + esc(T('luHolder')) + '</div><div>' + esc(T('f_make')) + '</div><div>' + esc(T('f_dock')) + '</div><div>' + esc(T('luBatt')) + '</div></div>' + (ws.length ? ws.map(function (h) {
+          return '<div class="person lw" data-do="open" data-v="' + esc(h.personId) + '"><div class="n" style="font-size:18px">' + esc(h.num || '?') + '</div><div>' + esc(S.people[h.personId].name) + '</div><div class="rm">' + esc(h.make || T('luUnknown')) + '</div><div class="rm">' + esc(h.dock || '') + '</div><div class="rm">' + esc(h.cell || T('luUnknown')) + '</div></div>';
+        }).join('') : '<div class="person"><div class="sub">' + esc(T('luNone')) + '</div></div>') + '</div>';
+    }
+    return bar('<button class="small" data-do="home">' + esc(T('back')) + '</button>') + band() + '<div class="main"><div class="row"><div class="seg modes"><button class="' + (ui.lt === 'a' ? 'on' : '') + '" data-do="lt" data-v="a">' + esc(T('luKeys')) + '</button><button class="' + (ui.lt === 'b' ? 'on' : '') + '" data-do="lt" data-v="b">' + esc(T('luB')) + '</button></div>' +
+      '<div class="search grow"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input id="lq" aria-label="' + esc(T('luHint')) + '" placeholder="' + esc(T('luHint')) + '" value="' + esc(ui.lq) + '" autocomplete="off" autofocus></div></div><div style="height:14px"></div>' + body + '</div>';
   },
   addPerson: function () {
     return bar() + '<div class="main narrow"><div class="card"><label>' + esc(T('name')) + '</label><input id="pn" autocomplete="off" autofocus><label>' + esc(T('role')) + '</label><input id="pr" autocomplete="off">' +
@@ -293,6 +320,9 @@ var actions = {
   home: function () { ui.draft = null; go('home'); },
   filter: function (v) { ui.filter = v; render(); },
   settings: function () { go('settings'); },
+  lookup: function () { go('lookup'); },
+  lt: function (v) { ui.lt = v; render(); },
+  ls: function (v) { ui.ls = v; render(); },
   after: function () { ui.voiding = false; go('after'); },
   addPerson: function () { go('addPerson'); },
   savePerson: function () {
@@ -376,6 +406,7 @@ app.addEventListener('input', function (e) {
   if (e.target.id === 'f_place' || e.target.id === 'e_place') e.target.removeAttribute('data-auto');
   var nid = e.target.getAttribute && e.target.getAttribute('data-note');
   if (nid && ui.draft && ui.draft.items && ui.draft.items[nid]) { ui.draft.items[nid].note = e.target.value; return; }
+  if (e.target.id === 'lq') { ui.lq = e.target.value; var lp = e.target.selectionStart; render(); var lq = document.getElementById('lq'); lq.focus(); lq.setSelectionRange(lp, lp); return; }
   if (e.target.id === 'q') { ui.q = e.target.value; var pos = e.target.selectionStart; render(); var q = document.getElementById('q'); q.focus(); q.setSelectionRange(pos, pos); }
 });
 app.addEventListener('change', function (e) {
@@ -415,7 +446,7 @@ openDb().then(kvAll).then(function (all) {
 });
 /* pick up new versions by itself: reload when a new version has taken over, but never in the middle of a visit */
 var fresh = false;
-function safeToReload() { return ['home', 'who', 'lock', 'setup', 'settings'].indexOf(ui.screen) >= 0; }
+function safeToReload() { return ['home', 'who', 'lock', 'setup', 'settings', 'lookup'].indexOf(ui.screen) >= 0; }
 if ('serviceWorker' in navigator) {
   var hadController = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.addEventListener('controllerchange', function () { if (!hadController) { hadController = true; return; } fresh = true; if (safeToReload()) location.reload(); });
