@@ -1,5 +1,5 @@
 'use strict';
-var VERSION = '0.4.0';
+var VERSION = '0.4.1';
 var IDLE_MS = 30 * 60 * 1000;
 var db, mem = { cfg: null, base: null, queue: [], me: '', last: null, lastSync: '', device: '', mode: 'one' };
 var ui = { screen: 'boot', q: '', filter: 'all', sort: 'name', personId: '', draft: null, msg: '', lockedAt: 0, unlocked: false };
@@ -98,10 +98,10 @@ function editForm(h, d, full) {
   var c = d.tmp || fixed(h, d.items[h.id]), L = mem.base.ui, f;
   if (h.kind === 'a') f = '<div><label>' + esc(T('f_tag')) + '</label><input id="e_tag" autocomplete="off" autocapitalize="characters" value="' + esc(c.tag) + '"></div><div><label>' + esc(T('f_sub')) + '</label><input id="e_sub" autocomplete="off" value="' + esc(c.sub) + '"></div>' +
     '<div><label>' + esc(T('f_mode')) + '</label><div class="seg"><button class="' + (d.em === 'r' ? 'on' : '') + '" data-do="em" data-v="r">' + esc(T('m_r')) + '</button><button class="' + (d.em === 'l' ? 'on' : '') + '" data-do="em" data-v="l">' + esc(T('m_l')) + '</button></div></div>' +
-    (d.em === 'r' || full ? '<div><label>' + esc(T('f_place')) + '</label><input id="e_place" autocomplete="off" value="' + esc(c.place) + '"></div>' : '');
+    (d.em === 'r' || full ? '<div><label>' + esc(T('f_place')) + '</label><input id="e_place" list="roomList" autocomplete="off" value="' + esc(c.place) + '"></div>' : '') + '<datalist id="roomList"></datalist>';
   else f = '<div><label>' + esc(T('f_num')) + '</label><input id="e_num" inputmode="numeric" autocomplete="off" value="' + esc(c.num) + '"></div><div><label>' + esc(T('f_dock')) + '</label><input id="e_dock" inputmode="numeric" autocomplete="off" value="' + esc(c.dock) + '"></div>' +
     '<div><label>' + esc(T('f_make')) + '</label><select id="e_make"><option value=""></option>' + (L.makes || []).map(function (m) { return '<option' + (m === c.make ? ' selected' : '') + '>' + esc(m) + '</option>'; }).join('') + '</select></div><div><label>' + esc(T('f_cell')) + '</label><input id="e_cell" autocomplete="off" placeholder="' + esc(T('f_cellHint')) + '" value="' + esc(c.cell || '') + '"></div>';
-  return '<div class="edit"><div class="grid">' + f + '</div><p class="msg">' + esc(ui.msg) + '</p><div class="row"><button data-do="auCancel">' + esc(T('cancel')) + '</button><button class="gold" data-do="auSave">' + esc(T('saveFix')) + '</button></div></div>';
+  return '<div class="edit"><div class="grid">' + f + '</div><div class="sub" id="roomHint" style="margin-top:8px"></div><p class="msg">' + esc(ui.msg) + '</p><div class="row"><button data-do="auCancel">' + esc(T('cancel')) + '</button><button class="gold" data-do="auSave">' + esc(T('saveFix')) + '</button></div></div>';
 }
 function goneForm(h, a) {
   var L = mem.base.ui, w = L.whys || {};
@@ -118,7 +118,7 @@ function addArea(d, p, hs, full) {
   var hasC = hs.some(function (h) { return h.kind === 'c'; }) || d.out.some(function (o) { return o.kind === 'c'; }), form = '';
   if (d.form === 'a') form = '<div class="card"><div class="grid"><div><label>' + esc(T('f_tag')) + '</label><input id="f_tag" autocomplete="off" autocapitalize="characters" autofocus></div><div><label>' + esc(T('f_sub')) + '</label><input id="f_sub" autocomplete="off"></div>' +
     '<div><label>' + esc(T('f_mode')) + '</label><div class="seg"><button class="' + (d.mode === 'r' ? 'on' : '') + '" data-do="mode" data-v="r">' + esc(T('m_r')) + '</button><button class="' + (d.mode === 'l' ? 'on' : '') + '" data-do="mode" data-v="l">' + esc(T('m_l')) + '</button></div></div>' +
-    (d.mode === 'r' || full ? '<div><label>' + esc(T('f_place')) + '</label><input id="f_place" autocomplete="off" value="' + esc(d.mode === 'r' ? p.room : '') + '"></div>' : '') + '</div><p class="msg">' + esc(ui.msg) + '</p><div class="row"><button data-do="form" data-v="">' + esc(T('cancel')) + '</button><button class="gold" data-do="addItem">' + esc(T('add')) + '</button></div></div>';
+    (d.mode === 'r' || full ? '<div><label>' + esc(T('f_place')) + '</label><input id="f_place" list="roomList" data-auto="1" autocomplete="off" value="' + esc(d.mode === 'r' ? p.room : '') + '"></div>' : '') + '</div><datalist id="roomList"></datalist><div class="sub" id="roomHint" style="margin-top:8px"></div><p class="msg">' + esc(ui.msg) + '</p><div class="row"><button data-do="form" data-v="">' + esc(T('cancel')) + '</button><button class="gold" data-do="addItem">' + esc(T('add')) + '</button></div></div>';
   if (d.form === 'b') form = '<div class="card"><div class="grid"><div><label>' + esc(T('f_num')) + '</label><input id="f_num" inputmode="numeric" autocomplete="off" autofocus></div><div><label>' + esc(T('f_dock')) + '</label><input id="f_dock" inputmode="numeric" autocomplete="off"></div>' +
     '<div><label>' + esc(T('f_make')) + '</label><select id="f_make"><option value=""></option>' + (mem.base.ui.makes || []).map(function (m) { return '<option>' + esc(m) + '</option>'; }).join('') + '</select></div><div><label>' + esc(T('f_cell')) + '</label><input id="f_cell" autocomplete="off" placeholder="' + esc(T('f_cellHint')) + '"></div></div><p class="msg">' + esc(ui.msg) + '</p><div class="row"><button data-do="form" data-v="">' + esc(T('cancel')) + '</button><button class="gold" data-do="addItem">' + esc(T('add')) + '</button></div></div>';
   return out + form + (d.form ? '' : '<div class="row" style="flex-wrap:wrap"><button data-do="form" data-v="a">' + esc(T('addA')) + '</button><button data-do="form" data-v="b">' + esc(T('addB')) + '</button>' + (hasC ? '' : '<button data-do="addC">' + esc(T('addC')) + '</button>') + '</div>');
@@ -130,6 +130,7 @@ function render() {
   app.innerHTML = f();
   if (ui.screen === 'sign') startSig();
   var a = app.querySelector('[autofocus]'); if (a) a.focus();
+  if (document.getElementById('e_tag')) roomHelp('e_tag', 'e_place'); else if (document.getElementById('f_tag')) roomHelp('f_tag', 'f_place');
 }
 function go(screen, more) { ui.screen = screen; ui.msg = ''; if (more) for (var k in more) ui[k] = more[k]; render(); }
 
@@ -180,7 +181,7 @@ var screens = {
     var form = '';
     if (d.form === 'a') form = '<div class="card"><div class="grid"><div><label>' + esc(T('f_tag')) + '</label><input id="f_tag" autocomplete="off" autocapitalize="characters" autofocus></div><div><label>' + esc(T('f_sub')) + '</label><input id="f_sub" autocomplete="off"></div>' +
       '<div><label>' + esc(T('f_mode')) + '</label><div class="seg"><button class="' + (d.mode === 'r' ? 'on' : '') + '" data-do="mode" data-v="r">' + esc(T('m_r')) + '</button><button class="' + (d.mode === 'l' ? 'on' : '') + '" data-do="mode" data-v="l">' + esc(T('m_l')) + '</button></div></div>' +
-      (d.mode === 'r' || full ? '<div><label>' + esc(T('f_place')) + '</label><input id="f_place" autocomplete="off" value="' + esc(d.mode === 'r' ? p.room : '') + '"></div>' : '') + '</div><p class="msg">' + esc(ui.msg) + '</p><div class="row"><button data-do="form" data-v="">' + esc(T('cancel')) + '</button><button class="gold" data-do="addItem">' + esc(T('add')) + '</button></div></div>';
+      (d.mode === 'r' || full ? '<div><label>' + esc(T('f_place')) + '</label><input id="f_place" list="roomList" data-auto="1" autocomplete="off" value="' + esc(d.mode === 'r' ? p.room : '') + '"></div>' : '') + '</div><datalist id="roomList"></datalist><div class="sub" id="roomHint" style="margin-top:8px"></div><p class="msg">' + esc(ui.msg) + '</p><div class="row"><button data-do="form" data-v="">' + esc(T('cancel')) + '</button><button class="gold" data-do="addItem">' + esc(T('add')) + '</button></div></div>';
     if (d.form === 'b') form = '<div class="card"><div class="grid"><div><label>' + esc(T('f_num')) + '</label><input id="f_num" inputmode="numeric" autocomplete="off" autofocus></div><div><label>' + esc(T('f_dock')) + '</label><input id="f_dock" inputmode="numeric" autocomplete="off"></div>' +
       '<div><label>' + esc(T('f_make')) + '</label><select id="f_make"><option value=""></option>' + (mem.base.ui.makes || []).map(function (m) { return '<option>' + esc(m) + '</option>'; }).join('') + '</select></div><div><label>' + esc(T('f_cell')) + '</label><input id="f_cell" autocomplete="off" placeholder="' + esc(T('f_cellHint')) + '"></div></div><p class="msg">' + esc(ui.msg) + '</p><div class="row"><button data-do="form" data-v="">' + esc(T('cancel')) + '</button><button class="gold" data-do="addItem">' + esc(T('add')) + '</button></div></div>';
     var n = d.out.length + d.in.length;
@@ -356,7 +357,23 @@ app.addEventListener('click', function (e) {
   var el = e.target.closest('[data-do]'); if (!el || el.disabled) return;
   var f = actions[el.getAttribute('data-do')]; if (f) f(el.getAttribute('data-v'));
 });
+function roomHelp(tagId, placeId) {
+  var t = document.getElementById(tagId), pl = document.getElementById(placeId), hint = document.getElementById('roomHint');
+  if (!t) return;
+  var code = t.value.trim().toUpperCase(), map = (mem.base.ui.rooms || {}), rooms = map[code] || [];
+  if (hint) hint.textContent = !code ? '' : rooms.length ? T('roomHint') + ' ' + rooms.join(', ') + '.' : (/^[A-Z]+\d+$/.test(code) ? T('roomNone') : '');
+  if (!pl) return;
+  var dl = document.getElementById('roomList'); if (dl) dl.innerHTML = rooms.map(function (r) { return '<option value="' + esc(r) + '">'; }).join('');
+  if (pl.value && pl.getAttribute('data-auto') !== '1') return;
+  var mine = (S.people[ui.personId] || {}).room;
+  var pick = rooms.length === 1 ? rooms[0] : rooms.indexOf(mine) >= 0 ? mine : '';
+  if (rooms.length) { pl.value = pick; pl.setAttribute('data-auto', '1'); pl.placeholder = rooms.length > 1 ? rooms.join(' / ') : ''; }
+  else if (code) { pl.value = ''; pl.placeholder = ''; pl.setAttribute('data-auto', '1'); }
+}
 app.addEventListener('input', function (e) {
+  if (e.target.id === 'f_tag') roomHelp('f_tag', 'f_place');
+  if (e.target.id === 'e_tag') roomHelp('e_tag', 'e_place');
+  if (e.target.id === 'f_place' || e.target.id === 'e_place') e.target.removeAttribute('data-auto');
   var nid = e.target.getAttribute && e.target.getAttribute('data-note');
   if (nid && ui.draft && ui.draft.items && ui.draft.items[nid]) { ui.draft.items[nid].note = e.target.value; return; }
   if (e.target.id === 'q') { ui.q = e.target.value; var pos = e.target.selectionStart; render(); var q = document.getElementById('q'); q.focus(); q.setSelectionRange(pos, pos); }
