@@ -1,5 +1,5 @@
 'use strict';
-var VERSION = '0.6.1';
+var VERSION = '0.6.2';
 var IDLE_MS = 30 * 60 * 1000;
 var db, mem = { cfg: null, base: null, queue: [], me: '', last: null, lastSync: '', device: '', mode: 'one' };
 var ui = { screen: 'boot', lq: '', lt: 'a', ls: 'num', q: '', filter: 'all', sort: 'name', personId: '', draft: null, msg: '', lockedAt: 0, unlocked: false };
@@ -406,7 +406,7 @@ var actions = {
   },
   pick: function (v) { if (S.ops[v] && S.ops[v].hash) { ui.lockFor = v; go('lock'); } else { mem.me = v; put('me'); go('home'); } },
   who: function () { go('who'); },
-  unlock: function () { var op = ui.lockFor || mem.me; checkPin(op, val('pin')).then(function (ok) { if (ok) { mem.me = op; put('me'); ui.lockFor = ''; lastTouch = Date.now(); go('home'); } else { ui.msg = T('wrongPin'); render(); } }); },
+  unlock: function () { var op = ui.lockFor || mem.me; checkPin(op, val('pin')).then(function (ok) { if (ok) { mem.me = op; put('me'); ui.lockFor = ''; lastTouch = Date.now(); mem.touch = lastTouch; put('touch'); go('home'); } else { ui.msg = T('wrongPin'); render(); } }); },
   home: function () { ui.draft = null; go('home'); },
   filter: function (v) { ui.filter = v; render(); },
   settings: function () { go('settings'); },
@@ -535,10 +535,27 @@ app.addEventListener('pointerup', function (e) {
   if (ui.screen !== 'thanks' || !e.target.closest('#bar')) return;
   var now = Date.now(); if (now - lastTap < 450) { lastTap = 0; lastTouch = now; go('after'); } else lastTap = now;
 });
-['pointerdown', 'keydown'].forEach(function (n) { addEventListener(n, function () { lastTouch = Date.now(); }, true); });
+/* remember when the app was last used, so a reload inside the idle window does not ask for the PIN again */
+function touched() {
+  lastTouch = Date.now();
+  if (['lock', 'who', 'setup', 'boot'].indexOf(ui.screen) < 0 && lastTouch - (mem.touch || 0) > 10000) { mem.touch = lastTouch; put('touch'); }
+}
+/* the browser's Back button acts like the app's Back and never leaves the app */
+var armed = false;
+function arm() { if (!armed) { try { history.pushState({ tl: 1 }, ''); armed = true; } catch (e) {} } }
+function appBack() {
+  var d = ui.draft, sc = ui.screen;
+  if (['sign', 'thanks', 'home', 'who', 'lock', 'setup', 'boot'].indexOf(sc) >= 0) return;
+  if (d && d.edit) return actions.auCancel();
+  if (d && d.form) return actions.form('');
+  if (ui.fixing) return actions.fixCancel();
+  actions.home();
+}
+addEventListener('popstate', function () { armed = false; appBack(); });
+['pointerdown', 'keydown'].forEach(function (n) { addEventListener(n, function () { touched(); arm(); }, true); });
 setInterval(function () {
   if (!mem.cfg) return;
-  if (mem.me && S.ops[mem.me] && S.ops[mem.me].hash && ['lock', 'who', 'sign', 'setup'].indexOf(ui.screen) < 0 && Date.now() - lastTouch > IDLE_MS) { ui.lockFor = mem.me; ui.draft = null; go('lock'); }
+  if (mem.me && S.ops[mem.me] && S.ops[mem.me].hash && ['lock', 'who', 'sign', 'setup'].indexOf(ui.screen) < 0 && Date.now() - lastTouch > IDLE_MS) { ui.lockFor = mem.me; ui.draft = null; mem.touch = 0; put('touch'); go('lock'); }
   if (mem.queue.length || Date.now() - (Date.parse(mem.lastSync) || 0) > 5 * 60 * 1000) sync();
 }, 15000);
 addEventListener('online', function () { pill(); sync(); });
@@ -551,7 +568,7 @@ openDb().then(kvAll).then(function (all) {
   rebuild();
   if (!mem.cfg || !mem.base) go('setup');
   else if (!mem.me || !S.ops[mem.me]) go('who');
-  else if (S.ops[mem.me].hash) { ui.lockFor = mem.me; go('lock'); }
+  else if (S.ops[mem.me].hash && !(Date.now() - (mem.touch || 0) < IDLE_MS)) { ui.lockFor = mem.me; go('lock'); }
   else go('home');
   sync();
 });
