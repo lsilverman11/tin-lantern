@@ -1,8 +1,8 @@
 'use strict';
-var VERSION = '0.3.0';
+var VERSION = '0.4.0';
 var IDLE_MS = 30 * 60 * 1000;
-var db, mem = { cfg: null, base: null, queue: [], me: '', last: null, lastSync: '', device: '' };
-var ui = { screen: 'boot', q: '', filter: 'all', personId: '', draft: null, msg: '', lockedAt: 0, unlocked: false };
+var db, mem = { cfg: null, base: null, queue: [], me: '', last: null, lastSync: '', device: '', mode: 'one' };
+var ui = { screen: 'boot', q: '', filter: 'all', sort: 'name', personId: '', draft: null, msg: '', lockedAt: 0, unlocked: false };
 var S = null, lastTouch = Date.now(), syncing = false, sig = null;
 var app = document.getElementById('app');
 
@@ -56,7 +56,7 @@ function sync() {
       mem.queue = mem.queue.filter(function (ev) { return !ack[ev.id]; });
       mem.base = j.state; mem.lastSync = j.state.at;
       put('queue'); put('base'); put('lastSync'); rebuild();
-      if (ui.screen === 'home' || ui.screen === 'boot' || ui.screen === 'who' || ui.screen === 'settings') render(); else pill();
+      if (ui.screen === 'home' || ui.screen === 'boot' || ui.screen === 'who' || ui.screen === 'settings') { if (!(ui.screen === 'home' && document.activeElement && document.activeElement.id === 'q')) render(); else pill(); } else pill();
       if (mem.queue.length) setTimeout(sync, 500);
       return true;
     })
@@ -79,6 +79,49 @@ function shortHold(hs, full) {
   if (nums.length) parts.push(L.b + ' ' + nums.join(', '));
   if (hs.some(function (h) { return h.kind === 'c'; })) parts.push(L.c_short);
   return parts.join(' \u00b7 ');
+}
+function isAudit() { return mem.mode === 'audit'; }
+function band() {
+  if (!isAudit()) return '';
+  var all = Object.keys(S.people).map(function (k) { return S.people[k]; }).filter(function (p) { return p.active !== 'no'; });
+  return '<div class="band">' + esc(T('auBand')) + ' \u00b7 ' + all.filter(function (p) { return p.audited; }).length + ' ' + esc(T('auOf')) + ' ' + all.length + ' ' + esc(T('auDone')) + '</div>';
+}
+function newAudit() { return { kind: 'audit', items: {}, out: [], in: [], form: '', mode: 'r', edit: '', em: 'r', tmp: null }; }
+function fixed(h, a) { var c = {}, k; for (k in h) c[k] = h[k]; if (a && a.result === 'fix' && a.fix) for (k in a.fix) c[k] = a.fix[k]; return c; }
+function readEdit(h, d) {
+  var o = {};
+  if (h.kind === 'a') { var pl = document.getElementById('e_place'); o.tag = val('e_tag').toUpperCase(); o.sub = val('e_sub'); o.mode = d.em; o.place = pl ? pl.value.trim() : h.place; }
+  else if (h.kind === 'b') { o.num = val('e_num'); o.dock = val('e_dock'); o.make = val('e_make'); o.cell = val('e_cell'); }
+  return o;
+}
+function editForm(h, d, full) {
+  var c = d.tmp || fixed(h, d.items[h.id]), L = mem.base.ui, f;
+  if (h.kind === 'a') f = '<div><label>' + esc(T('f_tag')) + '</label><input id="e_tag" autocomplete="off" autocapitalize="characters" value="' + esc(c.tag) + '"></div><div><label>' + esc(T('f_sub')) + '</label><input id="e_sub" autocomplete="off" value="' + esc(c.sub) + '"></div>' +
+    '<div><label>' + esc(T('f_mode')) + '</label><div class="seg"><button class="' + (d.em === 'r' ? 'on' : '') + '" data-do="em" data-v="r">' + esc(T('m_r')) + '</button><button class="' + (d.em === 'l' ? 'on' : '') + '" data-do="em" data-v="l">' + esc(T('m_l')) + '</button></div></div>' +
+    (d.em === 'r' || full ? '<div><label>' + esc(T('f_place')) + '</label><input id="e_place" autocomplete="off" value="' + esc(c.place) + '"></div>' : '');
+  else f = '<div><label>' + esc(T('f_num')) + '</label><input id="e_num" inputmode="numeric" autocomplete="off" value="' + esc(c.num) + '"></div><div><label>' + esc(T('f_dock')) + '</label><input id="e_dock" inputmode="numeric" autocomplete="off" value="' + esc(c.dock) + '"></div>' +
+    '<div><label>' + esc(T('f_make')) + '</label><select id="e_make"><option value=""></option>' + (L.makes || []).map(function (m) { return '<option' + (m === c.make ? ' selected' : '') + '>' + esc(m) + '</option>'; }).join('') + '</select></div><div><label>' + esc(T('f_cell')) + '</label><input id="e_cell" autocomplete="off" placeholder="' + esc(T('f_cellHint')) + '" value="' + esc(c.cell || '') + '"></div>';
+  return '<div class="edit"><div class="grid">' + f + '</div><p class="msg">' + esc(ui.msg) + '</p><div class="row"><button data-do="auCancel">' + esc(T('cancel')) + '</button><button class="gold" data-do="auSave">' + esc(T('saveFix')) + '</button></div></div>';
+}
+function goneForm(h, a) {
+  var L = mem.base.ui, w = L.whys || {};
+  var people = Object.keys(S.people).map(function (k) { return S.people[k]; }).filter(function (x) { return x.active !== 'no' && x.id !== h.personId; }).sort(function (x, y) { return x.name.toLowerCase() < y.name.toLowerCase() ? -1 : 1; });
+  return '<div class="edit"><label>' + esc(T('auWhy')) + '</label><div class="seg">' + Object.keys(w).map(function (k) { return '<button class="small' + (a.reason === k ? ' on' : '') + '" data-do="why" data-v="' + k + ':' + h.id + '">' + esc(w[k]) + '</button>'; }).join('') + '</div>' +
+    (a.reason === 'gave' ? '<label>' + esc(T('auWho')) + '</label><select data-to="' + h.id + '"><option value="">' + esc(T('auChoose')) + '</option>' + people.map(function (x) { return '<option value="' + esc(x.id) + '"' + (a.to === x.id ? ' selected' : '') + '>' + esc(x.name) + '</option>'; }).join('') + '</select>' : '') +
+    '<label>' + esc(T('auNote')) + '</label><input data-note="' + h.id + '" autocomplete="off" value="' + esc(a.note || '') + '"></div>';
+}
+function auditReady(d, hs) {
+  return hs.every(function (h) { var a = d.items[h.id]; return a && a.result && (a.result !== 'gone' || (a.reason && (a.reason !== 'gave' || a.to))); }) && !d.edit && !d.form;
+}
+function addArea(d, p, hs, full) {
+  var out = d.out.map(function (o, i) { return '<div class="card row"><div class="grow">' + itemRow(o, full) + '</div><button class="small" data-do="rm" data-v="' + i + '">' + esc(T('remove')) + '</button></div>'; }).join('');
+  var hasC = hs.some(function (h) { return h.kind === 'c'; }) || d.out.some(function (o) { return o.kind === 'c'; }), form = '';
+  if (d.form === 'a') form = '<div class="card"><div class="grid"><div><label>' + esc(T('f_tag')) + '</label><input id="f_tag" autocomplete="off" autocapitalize="characters" autofocus></div><div><label>' + esc(T('f_sub')) + '</label><input id="f_sub" autocomplete="off"></div>' +
+    '<div><label>' + esc(T('f_mode')) + '</label><div class="seg"><button class="' + (d.mode === 'r' ? 'on' : '') + '" data-do="mode" data-v="r">' + esc(T('m_r')) + '</button><button class="' + (d.mode === 'l' ? 'on' : '') + '" data-do="mode" data-v="l">' + esc(T('m_l')) + '</button></div></div>' +
+    (d.mode === 'r' || full ? '<div><label>' + esc(T('f_place')) + '</label><input id="f_place" autocomplete="off" value="' + esc(d.mode === 'r' ? p.room : '') + '"></div>' : '') + '</div><p class="msg">' + esc(ui.msg) + '</p><div class="row"><button data-do="form" data-v="">' + esc(T('cancel')) + '</button><button class="gold" data-do="addItem">' + esc(T('add')) + '</button></div></div>';
+  if (d.form === 'b') form = '<div class="card"><div class="grid"><div><label>' + esc(T('f_num')) + '</label><input id="f_num" inputmode="numeric" autocomplete="off" autofocus></div><div><label>' + esc(T('f_dock')) + '</label><input id="f_dock" inputmode="numeric" autocomplete="off"></div>' +
+    '<div><label>' + esc(T('f_make')) + '</label><select id="f_make"><option value=""></option>' + (mem.base.ui.makes || []).map(function (m) { return '<option>' + esc(m) + '</option>'; }).join('') + '</select></div><div><label>' + esc(T('f_cell')) + '</label><input id="f_cell" autocomplete="off" placeholder="' + esc(T('f_cellHint')) + '"></div></div><p class="msg">' + esc(ui.msg) + '</p><div class="row"><button data-do="form" data-v="">' + esc(T('cancel')) + '</button><button class="gold" data-do="addItem">' + esc(T('add')) + '</button></div></div>';
+  return out + form + (d.form ? '' : '<div class="row" style="flex-wrap:wrap"><button data-do="form" data-v="a">' + esc(T('addA')) + '</button><button data-do="form" data-v="b">' + esc(T('addB')) + '</button>' + (hasC ? '' : '<button data-do="addC">' + esc(T('addC')) + '</button>') + '</div>');
 }
 function itemRow(h, full) { return '<div class="item">' + icon(h.kind) + '<span>' + esc(coreLine(h, mem.base.ui, full)) + '</span></div>'; }
 function render() {
@@ -107,15 +150,17 @@ var screens = {
   home: function () {
     var q = ui.q.trim().toLowerCase(), full = isAdmin();
     var all = Object.keys(S.people).map(function (k) { return S.people[k]; }).filter(function (p) { return p.active !== 'no'; }).map(function (p) {
-      var hs = heldBy(p.id), hay = (p.name + ' ' + p.room + ' ' + p.role + ' ' + hs.map(function (h) { return h.tag + ' ' + h.num + (full || h.mode !== 'l' ? ' ' + h.place : ''); }).join(' ')).toLowerCase();
-      return { p: p, hs: hs, hay: hay, todo: hs.some(function (h) { return h.confirmed === 'no'; }), hasB: hs.some(function (h) { return h.kind === 'b'; }) };
+      var hs = heldBy(p.id), hay = (p.name + ' ' + p.room + ' ' + p.role + ' ' + hs.map(function (h) { return h.tag + ' ' + h.num + ' ' + (h.make || '') + (full || h.mode !== 'l' ? ' ' + h.place : ''); }).join(' ')).toLowerCase();
+      return { p: p, hs: hs, hay: hay, todo: isAudit() ? !p.audited : hs.some(function (h) { return h.confirmed === 'no'; }), hasB: hs.some(function (h) { return h.kind === 'b'; }) };
     });
-    var counts = { all: all.length, todo: all.filter(function (r) { return r.todo; }).length, b: all.filter(function (r) { return r.hasB; }).length };
-    var rows = all.filter(function (r) { return (ui.filter === 'all' || (ui.filter === 'todo' && r.todo) || (ui.filter === 'b' && r.hasB)) && (!q || q.split(/\s+/).every(function (w) { return r.hay.indexOf(w) >= 0; })); })
-      .sort(function (x, y) { return x.p.name.toLowerCase() < y.p.name.toLowerCase() ? -1 : 1; });
+    var counts = { all: all.length, todo: all.filter(function (r) { return r.todo; }).length, b: all.filter(function (r) { return r.hasB; }).length, done: all.filter(function (r) { return !r.todo; }).length };
+    function roomKey(p) { var m = /\d+/.exec(p.room || ''); return m ? ('00000' + m[0]).slice(-5) + p.room : 'zzzz'; }
+    var rows = all.filter(function (r) { return (ui.filter === 'all' || (ui.filter === 'todo' && r.todo) || (ui.filter === 'b' && r.hasB) || (ui.filter === 'done' && !r.todo)) && (!q || q.split(/\s+/).every(function (w) { return r.hay.indexOf(w) >= 0; })); })
+      .sort(function (x, y) { var a = (ui.sort === 'room' ? roomKey(x.p) : '') + x.p.name.toLowerCase(), b = (ui.sort === 'room' ? roomKey(y.p) : '') + y.p.name.toLowerCase(); return a < b ? -1 : 1; });
     function chip(k, label) { return '<button class="' + (ui.filter === k ? 'on' : '') + '" data-do="filter" data-v="' + k + '">' + esc(label) + ' \u00b7 ' + counts[k] + '</button>'; }
-    return bar('<button class="small" data-do="settings">' + esc(T('switchOp')) + ' ' + esc(mem.me) + '</button>') + '<div class="main"><div class="row"><div class="search grow"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input id="q" aria-label="' + esc(T('search')) + '" placeholder="' + esc(T('search')) + '" value="' + esc(ui.q) + '" autocomplete="off"></div>' +
-      '<button class="gold" style="min-height:48px" data-do="addPerson">' + esc(T('addPerson')) + '</button></div><div class="filters">' + chip('all', T('fAll')) + chip('todo', T('notConfirmed')) + chip('b', T('fB')) + '</div>' +
+    var modes = '<div class="seg modes"><button class="small' + (isAudit() ? '' : ' on') + '" data-do="setMode" data-v="one">' + esc(T('mOne')) + '</button><button class="small' + (isAudit() ? ' on' : '') + '" data-do="setMode" data-v="audit">' + esc(T('mAudit')) + '</button></div>';
+    return bar(modes + '<button class="small" data-do="settings">' + esc(T('switchOp')) + ' ' + esc(mem.me) + '</button>') + band() + '<div class="main"><div class="row"><div class="search grow"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input id="q" aria-label="' + esc(T('search')) + '" placeholder="' + esc(T('search')) + '" value="' + esc(ui.q) + '" autocomplete="off"></div>' +
+      '<button class="gold" style="min-height:48px" data-do="addPerson">' + esc(T('addPerson')) + '</button></div><div class="filters">' + (isAudit() ? chip('todo', T('auTodo')) + chip('done', T('auDid')) + chip('all', T('fAll')) : chip('all', T('fAll')) + chip('todo', T('notConfirmed')) + chip('b', T('fB'))) + '<span class="grow"></span><span class="sub">' + esc(T('sortBy')) + '</span><button class="' + (ui.sort === 'name' ? 'on' : '') + '" data-do="sort" data-v="name">' + esc(T('sName')) + '</button><button class="' + (ui.sort === 'room' ? 'on' : '') + '" data-do="sort" data-v="room">' + esc(T('sRoom')) + '</button></div>' +
       '<div class="table"><div class="thead"><div>' + esc(T('name')) + '</div><div>' + esc(T('role')) + '</div><div>' + esc(T('colRoom')) + '</div><div>' + esc(T('colHold')) + '</div><div>' + esc(T('colStatus')) + '</div></div>' + (rows.length ? rows.map(personRow).join('') : '<div class="person"><div class="sub">' + esc(T('noMatch')) + '</div></div>') + '</div></div>';
   },
   addPerson: function () {
@@ -137,22 +182,45 @@ var screens = {
       '<div><label>' + esc(T('f_mode')) + '</label><div class="seg"><button class="' + (d.mode === 'r' ? 'on' : '') + '" data-do="mode" data-v="r">' + esc(T('m_r')) + '</button><button class="' + (d.mode === 'l' ? 'on' : '') + '" data-do="mode" data-v="l">' + esc(T('m_l')) + '</button></div></div>' +
       (d.mode === 'r' || full ? '<div><label>' + esc(T('f_place')) + '</label><input id="f_place" autocomplete="off" value="' + esc(d.mode === 'r' ? p.room : '') + '"></div>' : '') + '</div><p class="msg">' + esc(ui.msg) + '</p><div class="row"><button data-do="form" data-v="">' + esc(T('cancel')) + '</button><button class="gold" data-do="addItem">' + esc(T('add')) + '</button></div></div>';
     if (d.form === 'b') form = '<div class="card"><div class="grid"><div><label>' + esc(T('f_num')) + '</label><input id="f_num" inputmode="numeric" autocomplete="off" autofocus></div><div><label>' + esc(T('f_dock')) + '</label><input id="f_dock" inputmode="numeric" autocomplete="off"></div>' +
-      '<div><label>' + esc(T('f_make')) + '</label><select id="f_make"><option value=""></option>' + (mem.base.ui.makes || []).map(function (m) { return '<option>' + esc(m) + '</option>'; }).join('') + '</select></div></div><p class="msg">' + esc(ui.msg) + '</p><div class="row"><button data-do="form" data-v="">' + esc(T('cancel')) + '</button><button class="gold" data-do="addItem">' + esc(T('add')) + '</button></div></div>';
+      '<div><label>' + esc(T('f_make')) + '</label><select id="f_make"><option value=""></option>' + (mem.base.ui.makes || []).map(function (m) { return '<option>' + esc(m) + '</option>'; }).join('') + '</select></div><div><label>' + esc(T('f_cell')) + '</label><input id="f_cell" autocomplete="off" placeholder="' + esc(T('f_cellHint')) + '"></div></div><p class="msg">' + esc(ui.msg) + '</p><div class="row"><button data-do="form" data-v="">' + esc(T('cancel')) + '</button><button class="gold" data-do="addItem">' + esc(T('add')) + '</button></div></div>';
     var n = d.out.length + d.in.length;
     return bar('<button class="small" data-do="home">' + esc(T('back')) + '</button>') + '<div class="main narrow" style="max-width:900px"><div class="row"><div class="grow"><div class="name">' + esc(p.name) + '</div><div class="sub">' + esc([p.role, p.room || T('noRoom')].filter(Boolean).join(' · ')) + '</div></div></div>' +
       '<h2>' + esc(T('hasNow')) + '</h2>' + held + '<h2>' + esc(T('giving')) + '</h2>' + out + form +
       (d.form ? '' : '<div class="row" style="flex-wrap:wrap"><button data-do="form" data-v="a">' + esc(T('addA')) + '</button><button data-do="form" data-v="b">' + esc(T('addB')) + '</button>' + (hasC ? '' : '<button data-do="addC">' + esc(T('addC')) + '</button>') + '</div>') +
       '</div><div class="foot"><button class="gold" data-do="toSign"' + (n ? '' : ' disabled') + '>' + esc(p.nosig === 'yes' ? T('noSigSave') : T('toSign')) + '</button></div>';
   },
+  audit: function () {
+    var p = S.people[ui.personId], d = ui.draft, hs = heldBy(p.id), full = isAdmin(), L = mem.base.ui;
+    var cards = hs.map(function (h) {
+      var a = d.items[h.id] || {}, cur = fixed(h, a), body = '';
+      function b(k, label) { return '<button class="small' + ((d.edit === h.id ? k === 'fix' : a.result === k) ? ' on' : '') + '" data-do="au" data-v="' + k + ':' + h.id + '">' + esc(label) + '</button>'; }
+      if (d.edit === h.id) body = editForm(h, d, full);
+      else if (a.result === 'fix') body = '<div class="sub" style="margin:6px 0 0 34px">' + esc(T('auWas')) + ' ' + esc(coreLine(h, L, full)) + '</div>';
+      else if (a.result === 'gone') body = goneForm(h, a);
+      return '<div class="card' + (a.result ? ' ans-' + a.result : '') + '"><div class="row" style="flex-wrap:wrap"><div class="grow" style="min-width:260px">' + itemRow(cur, full) + (h.note && full ? '<div class="sub" style="margin:4px 0 0 34px">' + esc(h.note) + '</div>' : '') + '</div><div class="seg">' + b('ok', T('auOk')) + (h.kind === 'c' ? '' : b('fix', T('auFix'))) + b('gone', T('auGone')) + '</div></div>' + body + '</div>';
+    }).join('');
+    var open = hs.some(function (h) { return !(d.items[h.id] || {}).result; }), ready = auditReady(d, hs);
+    return bar('<button class="small" data-do="home">' + esc(T('back')) + '</button>') + band() + '<div class="main narrow" style="max-width:980px"><div class="row"><div class="grow"><div class="name">' + esc(p.name) + '</div><div class="sub">' + esc([p.role, p.room || T('noRoom')].filter(Boolean).join(' \u00b7 ')) + '</div></div>' +
+      (open && hs.length > 1 ? '<button data-do="auAll">' + esc(T('auAllOk')) + '</button>' : '') + '</div><h2>' + esc(T('hasNow')) + '</h2>' + (cards || '<div class="sub">' + esc(T('auNone')) + '</div>') + '<h2>' + esc(T('auExtra')) + '</h2>' + addArea(d, p, hs, full) +
+      '</div><div class="foot"><span class="sub grow">' + (ready ? '' : esc(T('auAnswer'))) + '</span><button class="gold" data-do="toSign"' + (ready ? '' : ' disabled') + '>' + esc(p.nosig === 'yes' ? T('noSigSave') : T('toSign')) + '</button></div>';
+  },
   sign: function () {
-    var p = S.people[ui.personId], d = ui.draft;
-    var outs = d.out.map(function (o) { return itemRow(o, false); }).join('');
-    var ins = d.in.map(function (id) { return itemRow(S.holdings[id], false); }).join('');
-    var st = outs && ins ? T('stBoth') : outs ? T('stOut') : T('stIn');
+    var p = S.people[ui.personId], d = ui.draft, outs, ins, st, h1 = T('receiving'), h2 = T('returningHead');
+    if (d.kind === 'audit') {
+      var w = mem.base.ui.whys || {}, hs = heldBy(p.id);
+      outs = hs.filter(function (h) { return d.items[h.id].result !== 'gone'; }).map(function (h) { return itemRow(fixed(h, d.items[h.id]), false); }).join('') + d.out.map(function (o) { return itemRow(o, false); }).join('');
+      ins = hs.filter(function (h) { return d.items[h.id].result === 'gone'; }).map(function (h) { var a = d.items[h.id]; return '<div class="item">' + icon(h.kind) + '<span>' + esc(coreLine(h, mem.base.ui, false)) + ' <span class="sub">(' + esc(w[a.reason] || '') + (a.reason === 'gave' && S.people[a.to] ? ': ' + esc(S.people[a.to].name) : '') + ')</span></span></div>'; }).join('');
+      if (!outs) outs = '<div class="item"><span>' + esc(T('auNothing')) + '</span></div>';
+      st = T('stAudit'); h1 = T('auHave'); h2 = T('auNot');
+    } else {
+      outs = d.out.map(function (o) { return itemRow(o, false); }).join('');
+      ins = d.in.map(function (id) { return itemRow(S.holdings[id], false); }).join('');
+      st = outs && ins ? T('stBoth') : outs ? T('stOut') : T('stIn');
+    }
     var day = new Date().toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
-    return '<div class="sign"><div class="top"><div class="who">' + esc(p.name) + '</div><div class="sub" style="font-size:16px">' + esc(day) + '</div></div><div class="lists">' + (outs ? '<div><h3>' + esc(T('receiving')) + '</h3>' + outs + '</div>' : '') + (ins ? '<div class="ins"><h3 class="in">' + esc(T('returningHead')) + '</h3>' + ins + '</div>' : '') + '</div>' +
+    return '<div class="sign"><div class="top"><div class="who">' + esc(p.name) + '</div><div class="sub" style="font-size:16px">' + esc(day) + '</div></div><div class="lists">' + (outs ? '<div><h3>' + esc(h1) + '</h3>' + outs + '</div>' : '') + (ins ? '<div class="ins"><h3 class="in">' + esc(h2) + '</h3>' + ins + '</div>' : '') + '</div>' +
       '<div class="st">' + esc(st) + '</div><div class="sigwrap"><i></i><canvas id="sig"></canvas><span>' + esc(T('signHere')) + '</span></div>' +
-      '<div class="btns"><div class="row"><button data-do="person">' + esc(T('back')) + '</button><button data-do="clearSig">' + esc(T('clear')) + '</button></div><button class="gold" id="done" data-do="done" disabled>' + esc(T('done')) + '</button></div></div>';
+      '<div class="btns"><div class="row"><button data-do="' + (d.kind === 'audit' ? 'auBack' : 'person') + '">' + esc(T('back')) + '</button><button data-do="clearSig">' + esc(T('clear')) + '</button></div><button class="gold" id="done" data-do="done" disabled>' + esc(T('done')) + '</button></div></div>';
   },
   thanks: function () {
     return '<div class="bar" id="bar"><h1>' + esc(T('title')) + '</h1></div><div class="center"><div class="big" style="font-size:56px">' + esc(T('thanks')) + '</div></div>';
@@ -160,8 +228,9 @@ var screens = {
   after: function () {
     var v = mem.last ? S.visits[mem.last.id] : null, p = v ? S.people[v.personId] : null;
     if (!v) return bar() + '<div class="main"><button data-do="home">' + esc(T('back')) + '</button></div>';
-    var lines = v.made.concat(v.back).map(function (id) { return '<div class="row" style="margin:6px 0"><span class="chip' + (v.made.indexOf(id) >= 0 ? ' green' : ' amber') + '">' + (v.made.indexOf(id) >= 0 ? esc(T('receiving')) : esc(T('returningHead'))) + '</span>' + itemRow(S.holdings[id], isAdmin()) + '</div>'; }).join('');
-    return bar() + '<div class="main narrow"><div class="card"><div class="name" style="font-size:24px;margin-bottom:8px">' + esc(v.voided ? T('voided') : T('saved')) + ': ' + esc(p ? p.name : '') + '</div>' + lines +
+    var w = mem.base.ui.whys || {};
+    var lines = v.kind === 'audit' ? Object.keys(v.prev || {}).concat(v.made).map(function (id) { var h = S.holdings[id] || {}, gone = !!w[h.why]; return '<div class="row" style="margin:6px 0"><span class="chip' + (gone ? ' amber' : ' green') + '">' + esc(gone ? w[h.why] : h.why === 'fix' ? T('auFix') : h.why === 'new' ? T('add') : T('auOk')) + '</span>' + itemRow(gone && v.prev[id] ? v.prev[id] : h, isAdmin()) + '</div>'; }).join('') : v.made.concat(v.back).map(function (id) { return '<div class="row" style="margin:6px 0"><span class="chip' + (v.made.indexOf(id) >= 0 ? ' green' : ' amber') + '">' + (v.made.indexOf(id) >= 0 ? esc(T('receiving')) : esc(T('returningHead'))) + '</span>' + itemRow(S.holdings[id], isAdmin()) + '</div>'; }).join('');
+    return bar() + '<div class="main narrow"><div class="card"><div class="name" style="font-size:24px;margin-bottom:8px">' + esc(v.voided ? T('voided') : v.kind === 'audit' ? T('auSaved') : T('saved')) + ': ' + esc(p ? p.name : '') + '</div>' + lines +
       (v.voided ? '' : (ui.voiding ? '<label>' + esc(T('voidWho')) + '</label><div style="max-width:240px"><input id="pin" type="password" inputmode="numeric" autocomplete="off" autofocus></div>' : '')) + '<p class="msg">' + esc(ui.msg) + '</p>' +
       '<div class="row"><button class="gold" data-do="home">' + esc(T('back')) + '</button>' + (v.voided ? '' : '<button class="danger" data-do="void">' + esc(T('voidIt')) + '</button>') + '</div></div></div>';
   },
@@ -178,7 +247,7 @@ var screens = {
 function personRow(r) {
   var p = r.p;
   return '<div class="person" data-do="open" data-v="' + esc(p.id) + '"><div class="n">' + esc(p.name) + '</div><div class="ro">' + esc(p.role) + '</div><div class="rm">' + esc(p.room || T('noRoom')) + '</div><div class="hold">' + esc(shortHold(r.hs)) + '</div><div class="st">' +
-    (r.todo ? '<span class="chip amber">' + esc(T('notConfirmed')) + '</span>' : r.hs.length ? '<span class="chip green">' + esc(T('confirmed')) + '</span>' : '') + '</div></div>';
+    (isAudit() ? (p.audited ? '<span class="chip green">' + esc(T('auDid')) + ' ' + esc(fmtDay(p.audited)) + '</span>' : '<span class="chip amber">' + esc(T('auTodo')) + '</span>') : (r.todo ? '<span class="chip amber">' + esc(T('notConfirmed')) + '</span>' : r.hs.length ? '<span class="chip green">' + esc(T('confirmed')) + '</span>' : '')) + '</div></div>';
 }
 
 /* ---------- signature ---------- */
@@ -203,7 +272,9 @@ function newDraft() { return { out: [], in: [], form: '', mode: 'r' }; }
 function val(id) { var e = document.getElementById(id); return e ? e.value.trim() : ''; }
 function finishVisit(png) {
   var d = ui.draft, p = S.people[ui.personId];
-  var ev = enqueue({ type: 'visit', personId: p.id, out: d.out, in: d.in, sig: png || '', nosig: png ? '' : 'yes' });
+  var ev = d.kind === 'audit'
+    ? enqueue({ type: 'audit', personId: p.id, items: heldBy(p.id).map(function (h) { var a = d.items[h.id]; return { id: h.id, result: a.result, fix: a.fix || null, reason: a.reason || '', to: a.to || '', note: a.note || '' }; }), out: d.out, sig: png || '', nosig: png ? '' : 'yes' })
+    : enqueue({ type: 'visit', personId: p.id, out: d.out, in: d.in, sig: png || '', nosig: png ? '' : 'yes' });
   mem.last = { id: ev.id, by: mem.me }; put('last');
   ui.draft = null; ui.voiding = false;
   go(png ? 'thanks' : 'after');
@@ -228,7 +299,28 @@ var actions = {
     var id = 'p-' + rid(); enqueue({ type: 'person', person: { id: id, name: name, role: val('pr'), room: val('pm'), active: 'yes' } });
     ui.q = ''; go('person', { personId: id, draft: newDraft() });
   },
-  open: function (v) { go('person', { personId: v, draft: newDraft() }); },
+  open: function (v) { if (isAudit()) go('audit', { personId: v, draft: newAudit() }); else go('person', { personId: v, draft: newDraft() }); },
+  setMode: function (v) { mem.mode = v; put('mode'); ui.filter = v === 'audit' ? 'todo' : 'all'; render(); },
+  sort: function (v) { ui.sort = v; render(); },
+  auBack: function () { go('audit'); },
+  au: function (v) {
+    var k = v.split(':')[0], id = v.slice(k.length + 1), d = ui.draft, h = S.holdings[id];
+    ui.msg = ''; d.tmp = null;
+    if (k === 'ok') { d.items[id] = { result: 'ok' }; d.edit = ''; }
+    else if (k === 'gone') { if ((d.items[id] || {}).result !== 'gone') d.items[id] = { result: 'gone', reason: '', to: '', note: '' }; d.edit = ''; }
+    else { d.edit = id; d.em = fixed(h, d.items[id]).mode || 'r'; }
+    render();
+  },
+  em: function (v) { var d = ui.draft, h = S.holdings[d.edit]; d.tmp = readEdit(h, d); d.em = v; d.tmp.mode = v; render(); },
+  auCancel: function () { ui.draft.edit = ''; ui.draft.tmp = null; ui.msg = ''; render(); },
+  auSave: function () {
+    var d = ui.draft, h = S.holdings[d.edit], f = readEdit(h, d);
+    if (h.kind === 'a' && !f.tag) { ui.msg = T('f_tag') + '?'; d.tmp = f; return render(); }
+    if (h.kind === 'b' && !f.num) { ui.msg = T('f_num') + '?'; d.tmp = f; return render(); }
+    d.items[h.id] = { result: 'fix', fix: f }; d.edit = ''; d.tmp = null; ui.msg = ''; render();
+  },
+  why: function (v) { var k = v.split(':')[0], id = v.slice(k.length + 1), a = ui.draft.items[id]; if (a) { a.reason = k; if (k !== 'gave') a.to = ''; } render(); },
+  auAll: function () { var d = ui.draft; heldBy(ui.personId).forEach(function (h) { if (!(d.items[h.id] || {}).result) d.items[h.id] = { result: 'ok' }; }); render(); },
   person: function () { go('person'); },
   keep: function (v) { var d = ui.draft, i = d.in.indexOf(v); if (i >= 0) d.in.splice(i, 1); render(); },
   ret: function (v) { var d = ui.draft; if (d.in.indexOf(v) < 0) d.in.push(v); render(); },
@@ -239,10 +331,10 @@ var actions = {
   addItem: function () {
     var d = ui.draft;
     if (d.form === 'a') { var tag = val('f_tag').toUpperCase(); if (!tag) { ui.msg = T('f_tag') + '?'; return render(); } d.out.push({ kind: 'a', tag: tag, sub: val('f_sub'), mode: d.mode, place: val('f_place') }); }
-    else { var num = val('f_num'); if (!num) { ui.msg = T('f_num') + '?'; return render(); } d.out.push({ kind: 'b', num: num, dock: val('f_dock'), make: val('f_make') }); }
+    else { var num = val('f_num'); if (!num) { ui.msg = T('f_num') + '?'; return render(); } d.out.push({ kind: 'b', num: num, dock: val('f_dock'), make: val('f_make'), cell: val('f_cell') }); }
     d.form = ''; ui.msg = ''; render();
   },
-  toSign: function () { if (S.people[ui.personId].nosig === 'yes') finishVisit(''); else go('sign'); },
+  toSign: function () { if (ui.draft.kind === 'audit' && !auditReady(ui.draft, heldBy(ui.personId))) return; if (S.people[ui.personId].nosig === 'yes') finishVisit(''); else go('sign'); },
   clearSig: function () { sig.x.clearRect(0, 0, sig.c.width, sig.c.height); sig.ink = 0; document.getElementById('done').disabled = true; },
   done: function () { if (sig.ink > 60) finishVisit(sigPng()); },
   'void': function () {
@@ -265,7 +357,13 @@ app.addEventListener('click', function (e) {
   var f = actions[el.getAttribute('data-do')]; if (f) f(el.getAttribute('data-v'));
 });
 app.addEventListener('input', function (e) {
+  var nid = e.target.getAttribute && e.target.getAttribute('data-note');
+  if (nid && ui.draft && ui.draft.items && ui.draft.items[nid]) { ui.draft.items[nid].note = e.target.value; return; }
   if (e.target.id === 'q') { ui.q = e.target.value; var pos = e.target.selectionStart; render(); var q = document.getElementById('q'); q.focus(); q.setSelectionRange(pos, pos); }
+});
+app.addEventListener('change', function (e) {
+  var tid = e.target.getAttribute && e.target.getAttribute('data-to');
+  if (tid && ui.draft && ui.draft.items && ui.draft.items[tid]) { ui.draft.items[tid].to = e.target.value; render(); }
 });
 app.addEventListener('keydown', function (e) {
   if (e.key !== 'Enter') return;
