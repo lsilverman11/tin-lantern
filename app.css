@@ -30,7 +30,7 @@ label{display:block;font-size:14px;font-weight:500;color:#4B5552;margin:10px 0 4
 .filters button{min-height:36px;font-size:14px;font-weight:500;border-radius:99px;padding:0 14px;color:#3A4441}
 .filters button.on{background:#1C2321;border-color:#1C2321;color:#fff}
 .table{background:#F4F1E9;border:1px solid #D3CEC0;border-radius:12px;overflow:hidden}
-.thead,.person{display:grid;grid-template-columns:minmax(180px,280px) 170px minmax(0,1fr) auto;gap:16px;align-items:center;padding:0 20px}
+.thead,.person{display:grid;grid-template-columns:minmax(170px,240px) minmax(150px,270px) 150px minmax(0,1fr) auto;gap:16px;align-items:center;padding:0 20px}
 .thead{height:42px;font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:#5F6865;background:#EDE9DF;border-bottom:1px solid #D3CEC0}
 .thead div:last-child,.person .st{text-align:right;min-width:150px}
 .person{min-height:54px;border-bottom:1px solid #DFDACE;cursor:pointer}
@@ -38,6 +38,7 @@ label{display:block;font-size:14px;font-weight:500;color:#4B5552;margin:10px 0 4
 .person:hover{background:#EDE9DF}
 .person .n{font-weight:600}
 .person .rm{color:#4B5552}
+.person .ro{color:#3A4441;font-size:14px;line-height:1.25;padding:6px 0}
 .person .hold{color:#3A4441;font-size:15px}
 .sub{font-size:14px;color:#4B5552}
 .chip{display:inline-block;font-size:13px;font-weight:600;padding:5px 10px;border-radius:6px;background:#DFDACE;color:#3A4441;white-space:nowrap}
@@ -79,6 +80,6 @@ h2{font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:#5F6865;ma
   .bar{padding:0 16px}.main{padding:16px}.foot{padding:12px 16px}
   .thead{display:none}
   .person{grid-template-columns:minmax(0,1fr) auto;padding:10px 16px;gap:2px 12px}
-  .person .rm,.person .hold{grid-column:1}.person .st{grid-column:2;grid-row:1 / span 3;min-width:0}
+  .person .ro,.person .rm,.person .hold{grid-column:1}.person .ro{padding:0}.person .st{grid-column:2;grid-row:1 / span 4;min-width:0}
   .sign{padding:20px}.sign .who{font-size:30px}.sign .lists{grid-auto-flow:row}
 }

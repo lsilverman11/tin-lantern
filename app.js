@@ -1,5 +1,5 @@
 'use strict';
-var VERSION = '0.2.2';
+var VERSION = '0.3.0';
 var IDLE_MS = 30 * 60 * 1000;
 var db, mem = { cfg: null, base: null, queue: [], me: '', last: null, lastSync: '', device: '' };
 var ui = { screen: 'boot', q: '', filter: 'all', personId: '', draft: null, msg: '', lockedAt: 0, unlocked: false };
@@ -116,7 +116,7 @@ var screens = {
     function chip(k, label) { return '<button class="' + (ui.filter === k ? 'on' : '') + '" data-do="filter" data-v="' + k + '">' + esc(label) + ' \u00b7 ' + counts[k] + '</button>'; }
     return bar('<button class="small" data-do="settings">' + esc(T('switchOp')) + ' ' + esc(mem.me) + '</button>') + '<div class="main"><div class="row"><div class="search grow"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input id="q" aria-label="' + esc(T('search')) + '" placeholder="' + esc(T('search')) + '" value="' + esc(ui.q) + '" autocomplete="off"></div>' +
       '<button class="gold" style="min-height:48px" data-do="addPerson">' + esc(T('addPerson')) + '</button></div><div class="filters">' + chip('all', T('fAll')) + chip('todo', T('notConfirmed')) + chip('b', T('fB')) + '</div>' +
-      '<div class="table"><div class="thead"><div>' + esc(T('name')) + '</div><div>' + esc(T('colRoom')) + '</div><div>' + esc(T('colHold')) + '</div><div>' + esc(T('colStatus')) + '</div></div>' + (rows.length ? rows.map(personRow).join('') : '<div class="person"><div class="sub">' + esc(T('noMatch')) + '</div></div>') + '</div></div>';
+      '<div class="table"><div class="thead"><div>' + esc(T('name')) + '</div><div>' + esc(T('role')) + '</div><div>' + esc(T('colRoom')) + '</div><div>' + esc(T('colHold')) + '</div><div>' + esc(T('colStatus')) + '</div></div>' + (rows.length ? rows.map(personRow).join('') : '<div class="person"><div class="sub">' + esc(T('noMatch')) + '</div></div>') + '</div></div>';
   },
   addPerson: function () {
     return bar() + '<div class="main narrow"><div class="card"><label>' + esc(T('name')) + '</label><input id="pn" autocomplete="off" autofocus><label>' + esc(T('role')) + '</label><input id="pr" autocomplete="off">' +
@@ -177,7 +177,7 @@ var screens = {
 };
 function personRow(r) {
   var p = r.p;
-  return '<div class="person" data-do="open" data-v="' + esc(p.id) + '"><div class="n">' + esc(p.name) + '</div><div class="rm">' + esc(p.room || T('noRoom')) + '</div><div class="hold">' + esc(shortHold(r.hs)) + '</div><div class="st">' +
+  return '<div class="person" data-do="open" data-v="' + esc(p.id) + '"><div class="n">' + esc(p.name) + '</div><div class="ro">' + esc(p.role) + '</div><div class="rm">' + esc(p.room || T('noRoom')) + '</div><div class="hold">' + esc(shortHold(r.hs)) + '</div><div class="st">' +
     (r.todo ? '<span class="chip amber">' + esc(T('notConfirmed')) + '</span>' : r.hs.length ? '<span class="chip green">' + esc(T('confirmed')) + '</span>' : '') + '</div></div>';
 }
 
