@@ -1,5 +1,5 @@
 'use strict';
-var VERSION = '0.2.1';
+var VERSION = '0.2.2';
 var IDLE_MS = 30 * 60 * 1000;
 var db, mem = { cfg: null, base: null, queue: [], me: '', last: null, lastSync: '', device: '' };
 var ui = { screen: 'boot', q: '', filter: 'all', personId: '', draft: null, msg: '', lockedAt: 0, unlocked: false };
